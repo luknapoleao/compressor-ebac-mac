@@ -153,8 +153,8 @@ const T = {
     srcTitle: '1. Vídeos', srcHint: 'Escolha arquivos do Mac ou cole links. Cada um vira um item na fila.',
     drop: 'Clique para escolher vídeos no Mac', dropHint: 'ou arraste os arquivos para cá. Pelo clique é mais rápido para arquivos grandes, porque não faz cópia.',
     picking: 'Escolha os vídeos na janela que abriu', pickPrompt: 'Escolha os vídeos para comprimir',
-    linkLabel: 'Link do YouTube ou de outro site', rights: 'Use só vídeos que a EBAC tem direito de usar, como os do canal da própria EBAC.',
-    linkInvalid: 'Cole um link que comece com https://', addLink: 'Adicionar link', willDownload: 'Será baixado na melhor qualidade',
+    linkLabel: 'Link do YouTube ou de outro site', rights: 'Qualquer link de vídeo: YouTube, Instagram, Vimeo, TikTok, X, Facebook e centenas de outros sites.',
+    linkInvalid: 'Isto não parece um link. Exemplo: youtube.com/watch?v=...', addLink: 'Adicionar link', willDownload: 'Será baixado na melhor qualidade',
     uploading: 'Copiando para o motor, {p}%', remove: 'Tirar da lista',
     setTitle: '2. Como comprimir', setHint: 'O tamanho final serve para limites de deploy. Manter a qualidade dá o menor arquivo sem perda visível.',
     modeTarget: 'Tamanho final', modeQuality: 'Manter a qualidade', targets: 'Tamanhos (pode marcar vários; cada um vira uma versão)',
@@ -194,8 +194,8 @@ const T = {
     srcTitle: '1. Videos', srcHint: 'Pick files from your Mac or paste links. Each one becomes an item in the queue.',
     drop: 'Click to pick videos on your Mac', dropHint: 'or drag the files here. Picking with a click is faster for big files, because nothing is copied.',
     picking: 'Pick the videos in the window that opened', pickPrompt: 'Pick the videos to compress',
-    linkLabel: 'YouTube or other site link', rights: 'Only use videos EBAC has the right to use, such as those on the EBAC channel.',
-    linkInvalid: 'Paste a link that starts with https://', addLink: 'Add link', willDownload: 'Will be downloaded at the best quality',
+    linkLabel: 'YouTube or other site link', rights: 'Any video link: YouTube, Instagram, Vimeo, TikTok, X, Facebook and hundreds of other sites.',
+    linkInvalid: 'This does not look like a link. Example: youtube.com/watch?v=...', addLink: 'Add link', willDownload: 'Will be downloaded at the best quality',
     uploading: 'Copying to the engine, {p}%', remove: 'Remove from the list',
     setTitle: '2. How to compress', setHint: 'Final size is for deploy limits. Keep the quality gives the smallest file with no visible loss.',
     modeTarget: 'Final size', modeQuality: 'Keep the quality', targets: 'Sizes (pick as many as you like; each one becomes a version)',
@@ -235,8 +235,8 @@ const T = {
     srcTitle: '1. Videos', srcHint: 'Elige archivos de tu Mac o pega enlaces. Cada uno se vuelve un elemento de la fila.',
     drop: 'Haz clic para elegir videos en tu Mac', dropHint: 'o arrastra los archivos aquí. Con un clic es más rápido para archivos grandes, porque no se copian.',
     picking: 'Elige los videos en la ventana que se abrió', pickPrompt: 'Elige los videos para comprimir',
-    linkLabel: 'Enlace de YouTube o de otro sitio', rights: 'Usa solo videos que EBAC tenga derecho a usar, como los del canal de EBAC.',
-    linkInvalid: 'Pega un enlace que empiece con https://', addLink: 'Agregar enlace', willDownload: 'Se descargará con la mejor calidad',
+    linkLabel: 'Enlace de YouTube o de otro sitio', rights: 'Cualquier enlace de video: YouTube, Instagram, Vimeo, TikTok, X, Facebook y cientos de otros sitios.',
+    linkInvalid: 'Esto no parece un enlace. Ejemplo: youtube.com/watch?v=...', addLink: 'Agregar enlace', willDownload: 'Se descargará con la mejor calidad',
     uploading: 'Copiando al motor, {p}%', remove: 'Quitar de la lista',
     setTitle: '2. Cómo comprimir', setHint: 'El tamaño final sirve para los límites del deploy. Mantener la calidad da el archivo más pequeño sin pérdida visible.',
     modeTarget: 'Tamaño final', modeQuality: 'Mantener la calidad', targets: 'Tamaños (puedes marcar varios; cada uno se vuelve una versión)',
@@ -325,7 +325,14 @@ function videoKbps(mb, dur, audio) {
 }
 const grade = (v) => (v >= 95 ? 'excellent' : v >= 93 ? 'great' : v >= 88 ? 'good' : v >= 80 ? 'fair' : 'weak');
 const tone = (v) => (v >= 88 ? 'c-ok' : v >= 80 ? 'c-behind' : 'c-far');
-const isLink = (s) => { try { const u = new URL(s.trim()); return u.protocol === 'https:' || u.protocol === 'http:'; } catch (e) { return false; } };
+function normLink(s) {
+  // aceita o link colado sem "https://" (youtube.com/..., youtu.be/..., www....)
+  let v = (s || '').trim();
+  if (!v || /\s/.test(v)) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v.replace(/^\/+/, '');
+  try { const u = new URL(v); return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname.includes('.') ? u.toString() : null; } catch (e) { return null; }
+}
+const isLink = (s) => normLink(s) !== null;
 
 /* ---------------------------------------------------------------- texts */
 function applyTexts() {
@@ -507,7 +514,7 @@ drop.addEventListener('dragenter', (e) => { e.preventDefault(); drop.classList.a
 drop.addEventListener('dragover', (e) => e.preventDefault());
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (st.status && e.dataTransfer.files.length) upload(e.dataTransfer.files); });
-function addLink() { const v = $('link').value.trim(); if (!isLink(v)) { toast(t('linkInvalid')); return; } st.sources.push({ id: st.nextId++, kind: 'link', url: v }); $('link').value = ''; renderSources(); renderSettings(); }
+function addLink() { const v = normLink($('link').value); if (!v) { toast(t('linkInvalid')); return; } st.sources.push({ id: st.nextId++, kind: 'link', url: v }); $('link').value = ''; renderSources(); renderSettings(); }
 $('addLink').addEventListener('click', addLink);
 $('link').addEventListener('keydown', (e) => { if (e.key === 'Enter') addLink(); });
 $('modeTarget').addEventListener('click', () => { st.mode = 'target'; renderSettings(); });

@@ -25,7 +25,7 @@ Links (YouTube e outros sites, via yt-dlp):
   python3 comprime_video.py "https://www.youtube.com/watch?v=XXXX" -t 100
   python3 comprime_video.py "https://youtu.be/XXXX" --so-baixar
   python3 comprime_video.py "https://www.youtube.com/playlist?list=XXXX" --playlist -t 50
-  Use só com vídeos que você tem direito de baixar (por exemplo, do canal da EBAC).
+  Funciona com YouTube, Instagram, Vimeo, TikTok e centenas de outros sites (os que o yt-dlp suporta).
 
 Formatos:
   mp4   H.264 + AAC, toca em qualquer navegador e dispositivo (padrão)
