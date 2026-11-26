@@ -7,7 +7,13 @@ janela própria, sem navegador.
 
 ## Instalar
 
-**Pelo Terminal (recomendado, abre sem bloqueio do macOS):**
+**Pelo instalador (dois cliques):** baixe `Instalar-Compressor-EBAC-<versão>.pkg` da página de releases e abra.
+Como o app não tem assinatura da Apple, na primeira vez o macOS bloqueia o instalador: clique em **OK**, abra
+**Ajustes do Sistema, Privacidade e Segurança**, role até o aviso do instalador e clique em **Abrir mesmo assim**
+(pede a senha do Mac). Depois é **Continuar, Instalar**: o app vai para Aplicativos, abre sozinho no fim e não é
+bloqueado de novo.
+
+**Pelo Terminal (sem nenhum aviso do macOS):**
 
 ```bash
 curl -fsSL https://github.com/luknapoleao/compressor-ebac-mac/releases/latest/download/instalar-app.sh | bash
@@ -60,7 +66,8 @@ scripts/build.sh
 ```
 
 Compila para arm64 e x86_64, desenha o ícone (`scripts/icon.swift`), monta `build/Compressor EBAC.app`, assina
-localmente e cria `dist/Compressor-EBAC-<versão>.dmg`. A versão está em `VERSION`. Também gera `dist/Compressor-EBAC.zip`, a soma `.sha256` e
+localmente e cria `dist/Compressor-EBAC-<versão>.dmg` e o instalador `dist/Instalar-Compressor-EBAC-<versão>.pkg`
+(textos em `installer/`, nos três idiomas). A versão está em `VERSION`. Também gera `dist/Compressor-EBAC.zip`, a soma `.sha256` e
 `dist/instalar-app.sh`, que vão juntos na release do GitHub:
 
 ```bash

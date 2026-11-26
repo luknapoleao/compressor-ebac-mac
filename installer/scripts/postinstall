@@ -1,0 +1,8 @@
+#!/bin/bash
+# Depois de instalar, abre o Compressor EBAC para quem está usando o Mac (o instalador roda como administrador).
+APP="/Applications/Compressor EBAC.app"
+USUARIO="$(stat -f %Su /dev/console)"
+if [ -n "$USUARIO" ] && [ "$USUARIO" != "root" ] && [ -d "$APP" ]; then
+  launchctl asuser "$(id -u "$USUARIO")" sudo -u "$USUARIO" open "$APP" >/dev/null 2>&1 || true
+fi
+exit 0

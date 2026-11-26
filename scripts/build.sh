@@ -78,6 +78,22 @@ ln -s /Applications "$STAGE/Aplicativos"
 hdiutil create -volname "$NOME" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ "$DMG" >/dev/null
 hdiutil verify "$DMG" >/dev/null
 
+echo "     Instalador .pkg"
+PKGROOT=build/pkgroot
+rm -rf "$PKGROOT" && mkdir -p "$PKGROOT"
+ditto --norsrc --noextattr "$APP" "$PKGROOT/$NOME.app"
+xattr -cr "$PKGROOT"
+codesign --verify --deep --strict "$PKGROOT/$NOME.app"
+export COPYFILE_DISABLE=1  # sem arquivos ._ no pacote
+pkgbuild --analyze --root "$PKGROOT" build/obj/component.plist >/dev/null
+# instala sempre em /Applications (não "segue" uma cópia antiga do app em outro lugar)
+plutil -replace 0.BundleIsRelocatable -bool NO build/obj/component.plist
+pkgbuild --root "$PKGROOT" --component-plist build/obj/component.plist --install-location /Applications \
+  --identifier "$ID" --version "$VERSAO" --scripts installer/scripts build/obj/CompressorEBAC-app.pkg >/dev/null
+sed "s/__VERSAO__/$VERSAO/" installer/distribution.xml > build/obj/distribution.xml
+productbuild --distribution build/obj/distribution.xml --resources installer/resources --package-path build/obj \
+  "dist/Instalar-Compressor-EBAC-$VERSAO.pkg" >/dev/null
+
 echo "     Pacote para o instalador pelo Terminal"
 ditto -c -k --keepParent "$APP" "dist/Compressor-EBAC.zip"
 ( cd dist && shasum -a 256 Compressor-EBAC.zip > Compressor-EBAC.zip.sha256 )
@@ -88,4 +104,5 @@ echo
 echo "Pronto:"
 echo "  app: $APP"
 echo "  dmg: $DMG ($(du -h "$DMG" | cut -f1))"
+echo "  pkg: dist/Instalar-Compressor-EBAC-$VERSAO.pkg ($(du -h "dist/Instalar-Compressor-EBAC-$VERSAO.pkg" | cut -f1))"
 echo "  Terminal: dist/instalar-app.sh + dist/Compressor-EBAC.zip (+ .sha256), publicar os três juntos"
