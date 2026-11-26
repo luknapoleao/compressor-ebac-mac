@@ -10,7 +10,7 @@ janela própria, sem navegador.
 **Pelo Terminal (recomendado, abre sem bloqueio do macOS):**
 
 ```bash
-curl -fsSL https://github.com/EBACKERS/compressor-ebac-mac/releases/latest/download/instalar-app.sh | bash
+curl -fsSL https://github.com/luknapoleao/compressor-ebac-mac/releases/latest/download/instalar-app.sh | bash
 ```
 
 Baixa a versão mais recente, confere a soma de verificação, instala em Aplicativos e abre o app.

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Instala o app Compressor EBAC neste Mac, direto pelo Terminal.
 #
-#   curl -fsSL https://github.com/EBACKERS/compressor-ebac-mac/releases/latest/download/instalar-app.sh | bash
+#   curl -fsSL https://github.com/luknapoleao/compressor-ebac-mac/releases/latest/download/instalar-app.sh | bash
 #
 # Baixado pelo Terminal, o app não recebe a marca de "baixado da internet", então o macOS não o bloqueia
 # (o DMG mandado por chat ou e-mail é bloqueado porque o app não tem assinatura da Apple).
@@ -9,7 +9,7 @@
 # No primeiro uso, o próprio app oferece instalar o que faltar (Homebrew, ffmpeg, yt-dlp).
 set -euo pipefail
 
-BASE="${1:-https://github.com/EBACKERS/compressor-ebac-mac/releases/latest/download}"
+BASE="${1:-https://github.com/luknapoleao/compressor-ebac-mac/releases/latest/download}"
 BASE="${BASE%/}"
 NOME="Compressor EBAC"
 ZIP="Compressor-EBAC.zip"
