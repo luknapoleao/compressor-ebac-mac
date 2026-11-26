@@ -154,7 +154,7 @@ const T = {
     drop: 'Clique para escolher vídeos no Mac', dropHint: 'ou arraste os arquivos para cá. Pelo clique é mais rápido para arquivos grandes, porque não faz cópia.',
     picking: 'Escolha os vídeos na janela que abriu', pickPrompt: 'Escolha os vídeos para comprimir',
     linkLabel: 'Link do YouTube ou de outro site', rights: 'Qualquer link de vídeo: YouTube, Instagram, Vimeo, TikTok, X, Facebook e centenas de outros sites.',
-    linkInvalid: 'Isto não parece um link. Exemplo: youtube.com/watch?v=...', addLink: 'Adicionar link', willDownload: 'Será baixado na melhor qualidade',
+    linkEmpty: 'Cole o link do vídeo no campo (ou copie o link e clique em Adicionar link).', linkInvalid: 'Isto não parece um link. Exemplo: youtube.com/watch?v=...', addLink: 'Adicionar link', willDownload: 'Será baixado na melhor qualidade',
     uploading: 'Copiando para o motor, {p}%', remove: 'Tirar da lista',
     setTitle: '2. Como comprimir', setHint: 'O tamanho final serve para limites de deploy. Manter a qualidade dá o menor arquivo sem perda visível.',
     modeTarget: 'Tamanho final', modeQuality: 'Manter a qualidade', targets: 'Tamanhos (pode marcar vários; cada um vira uma versão)',
@@ -195,7 +195,7 @@ const T = {
     drop: 'Click to pick videos on your Mac', dropHint: 'or drag the files here. Picking with a click is faster for big files, because nothing is copied.',
     picking: 'Pick the videos in the window that opened', pickPrompt: 'Pick the videos to compress',
     linkLabel: 'YouTube or other site link', rights: 'Any video link: YouTube, Instagram, Vimeo, TikTok, X, Facebook and hundreds of other sites.',
-    linkInvalid: 'This does not look like a link. Example: youtube.com/watch?v=...', addLink: 'Add link', willDownload: 'Will be downloaded at the best quality',
+    linkEmpty: 'Paste the video link in the field (or copy the link and click Add link).', linkInvalid: 'This does not look like a link. Example: youtube.com/watch?v=...', addLink: 'Add link', willDownload: 'Will be downloaded at the best quality',
     uploading: 'Copying to the engine, {p}%', remove: 'Remove from the list',
     setTitle: '2. How to compress', setHint: 'Final size is for deploy limits. Keep the quality gives the smallest file with no visible loss.',
     modeTarget: 'Final size', modeQuality: 'Keep the quality', targets: 'Sizes (pick as many as you like; each one becomes a version)',
@@ -236,7 +236,7 @@ const T = {
     drop: 'Haz clic para elegir videos en tu Mac', dropHint: 'o arrastra los archivos aquí. Con un clic es más rápido para archivos grandes, porque no se copian.',
     picking: 'Elige los videos en la ventana que se abrió', pickPrompt: 'Elige los videos para comprimir',
     linkLabel: 'Enlace de YouTube o de otro sitio', rights: 'Cualquier enlace de video: YouTube, Instagram, Vimeo, TikTok, X, Facebook y cientos de otros sitios.',
-    linkInvalid: 'Esto no parece un enlace. Ejemplo: youtube.com/watch?v=...', addLink: 'Agregar enlace', willDownload: 'Se descargará con la mejor calidad',
+    linkEmpty: 'Pega el enlace del video en el campo (o copia el enlace y haz clic en Agregar enlace).', linkInvalid: 'Esto no parece un enlace. Ejemplo: youtube.com/watch?v=...', addLink: 'Agregar enlace', willDownload: 'Se descargará con la mejor calidad',
     uploading: 'Copiando al motor, {p}%', remove: 'Quitar de la lista',
     setTitle: '2. Cómo comprimir', setHint: 'El tamaño final sirve para los límites del deploy. Mantener la calidad da el archivo más pequeño sin pérdida visible.',
     modeTarget: 'Tamaño final', modeQuality: 'Mantener la calidad', targets: 'Tamaños (puedes marcar varios; cada uno se vuelve una versión)',
@@ -514,7 +514,7 @@ drop.addEventListener('dragenter', (e) => { e.preventDefault(); drop.classList.a
 drop.addEventListener('dragover', (e) => e.preventDefault());
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (st.status && e.dataTransfer.files.length) upload(e.dataTransfer.files); });
-function addLink() { const v = normLink($('link').value); if (!v) { toast(t('linkInvalid')); return; } st.sources.push({ id: st.nextId++, kind: 'link', url: v }); $('link').value = ''; renderSources(); renderSettings(); }
+async function addLink() { let raw = $('link').value; if (!raw.trim()) { try { raw = await navigator.clipboard.readText(); } catch (e) { raw = ''; } if (!normLink(raw)) { toast(t('linkEmpty')); $('link').focus(); return; } } const v = normLink(raw); if (!v) { toast(t('linkInvalid')); $('link').focus(); return; } st.sources.push({ id: st.nextId++, kind: 'link', url: v }); $('link').value = ''; renderSources(); renderSettings(); }
 $('addLink').addEventListener('click', addLink);
 $('link').addEventListener('keydown', (e) => { if (e.key === 'Enter') addLink(); });
 $('modeTarget').addEventListener('click', () => { st.mode = 'target'; renderSettings(); });
