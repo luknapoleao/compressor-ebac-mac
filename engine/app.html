@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compressor de vídeo | EBAC28</title>
+<!--
+  Tela do Compressor de vídeo servida pelo próprio motor (motor.py), em http://127.0.0.1:47821.
+  A tela e o motor ficam no mesmo endereço: nenhum navegador bloqueia (sem chamada de um site https
+  para o Mac, sem permissão de rede local, sem quadro do EBAC28). A página do Programs abre esta tela
+  quando o navegador não deixa a própria página falar com o motor. Textos em pt-BR, es-MX e en.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  --ink: #10001f; --body: #322d40; --meta: #4c475c; --link: #4453c2; --bg: #f8f7fb; --card: #fff;
+  --line: #e3e1ea; --pill: #f0eff4; --field: #c9c6d3; --ok-fg: #00664a; --ok-bg: #e3f6ef;
+  --behind-fg: #7a4b00; --behind-bg: #fff1d6; --far-fg: #a3123a; --far-bg: #fce7ec; --done-fg: #2e3aa0; --done-bg: #eef0fc;
+  --ebac-gradient: linear-gradient(90deg, #e76b83 0%, #7484ed 60%, #905db4 100%);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--body); font: 16px/24px 'Jost', system-ui, -apple-system, sans-serif; }
+.strip { height: 4px; background: var(--ebac-gradient); }
+header { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+header .mark { font-weight: 700; font-size: 20px; color: var(--ink); letter-spacing: .5px; }
+header .sep { width: 1px; height: 20px; background: var(--line); }
+header .app { font-weight: 600; color: var(--ink); }
+header .grow { flex: 1; }
+header select { border: 1px solid var(--field); border-radius: 8px; padding: 4px 8px; font: inherit; background: var(--card); color: var(--ink); }
+main { max-width: 980px; margin: 0 auto; padding: 32px 24px 64px; display: flex; flex-direction: column; gap: 24px; }
+.eyebrow { font-size: 14px; color: var(--meta); }
+h1 { margin: 4px 0 8px; font-size: 32px; line-height: 40px; color: var(--ink); font-weight: 600; }
+h2 { margin: 0 0 4px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600; }
+p { margin: 0; }
+.meta { font-size: 14px; line-height: 20px; color: var(--meta); }
+.err { font-size: 14px; color: var(--far-fg); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.btn, .btn-o { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+.btn { border: 0; background: var(--ink); color: #fff; }
+.btn:hover { background: #2e1a4f; }
+.btn-o { border: 1px solid var(--field); background: var(--card); color: var(--ink); font-weight: 500; }
+.btn[disabled], .btn-o[disabled] { opacity: .45; cursor: not-allowed; }
+.sm { height: 32px; padding: 0 12px; font-size: 14px; }
+.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+label.f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
+label.f small { font-weight: 400; color: var(--meta); }
+input[type=text], select.in { height: 40px; border: 1px solid var(--field); border-radius: 10px; padding: 0 12px; font: inherit; background: var(--card); color: var(--ink); }
+input[type=text]:focus, select.in:focus { outline: 2px solid var(--link); outline-offset: 1px; }
+.drop { border: 2px dashed var(--field); border-radius: 14px; padding: 36px 24px; text-align: center; cursor: pointer; background: var(--card); }
+.drop.over { border-color: var(--link); background: var(--done-bg); }
+.drop strong { display: block; color: var(--ink); }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tile { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.tile .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.x { border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--meta); padding: 4px 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.c-ok { background: var(--ok-bg); color: var(--ok-fg); } .c-behind { background: var(--behind-bg); color: var(--behind-fg); }
+.c-far { background: var(--far-bg); color: var(--far-fg); } .c-none { background: var(--pill); color: var(--meta); } .c-done { background: var(--done-bg); color: var(--done-fg); }
+.check { display: flex; gap: 10px; align-items: flex-start; }
+.check input { margin-top: 5px; }
+.bar { height: 8px; border-radius: 6px; background: var(--pill); overflow: hidden; flex: 1; }
+.bar span { display: block; height: 100%; background: var(--link); border-radius: 6px; transition: width .4s; }
+.job { border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.job .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.job .title { font-weight: 600; color: var(--ink); word-break: break-all; }
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 680px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; padding: 10px 14px; font-size: 14px; font-weight: 600; color: var(--meta); background: var(--bg); white-space: nowrap; }
+td { padding: 10px 14px; border-top: 1px solid var(--line); white-space: nowrap; }
+td.v { font-weight: 600; color: var(--ink); }
+td.wrap { white-space: normal; }
+.right { text-align: right; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 12px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: 1; }
+[hidden] { display: none !important; }
+#engine .chip { align-self: flex-start; white-space: normal; }
+</style>
+</head>
+<body>
+<div class="strip"></div>
+<header>
+  <span class="mark">EBAC28</span><span class="sep"></span><span class="app" data-t="title"></span>
+  <span class="grow"></span>
+  <select id="lang" aria-label="Idioma / Language">
+    <option value="pt-BR">Português</option><option value="es-MX">Español</option><option value="en">English</option>
+  </select>
+</header>
+<main>
+  <div>
+    <div class="eyebrow" data-t="eyebrow"></div>
+    <h1 data-t="title"></h1>
+    <p data-t="description"></p>
+  </div>
+
+  <div class="card" id="engine"><span class="chip c-ok" id="engineChip"></span><p class="meta" id="engineFolder"></p><p class="err" id="engineWarn" hidden></p></div>
+
+  <section class="card">
+    <div><h2 data-t="srcTitle"></h2><p class="meta" data-t="srcHint"></p></div>
+    <div class="drop" id="drop" role="button" tabindex="0"><strong id="dropText" data-t="drop"></strong><span class="meta" data-t="dropHint"></span></div>
+    <div class="row">
+      <label class="f" style="flex:1;min-width:280px"><span data-t="linkLabel"></span>
+        <input type="text" id="link" placeholder="https://www.youtube.com/watch?v="><small data-t="rights"></small></label>
+      <button class="btn-o" id="addLink" data-t="addLink" style="margin-bottom:26px"></button>
+    </div>
+    <ul class="list" id="sources"></ul>
+  </section>
+
+  <section class="card">
+    <div><h2 data-t="setTitle"></h2><p class="meta" data-t="setHint"></p></div>
+    <div class="row" role="radiogroup">
+      <button class="btn-o on" id="modeTarget" data-t="modeTarget"></button>
+      <button class="btn-o" id="modeQuality" data-t="modeQuality"></button>
+    </div>
+    <div id="targetBox" style="display:flex;flex-direction:column;gap:12px">
+      <span class="meta" style="font-weight:600;color:var(--ink)" data-t="targets"></span>
+      <div class="row" id="presets"></div>
+      <label class="f" style="max-width:260px"><span data-t="custom"></span><input type="text" id="custom" placeholder="200, 25"><small data-t="customHint"></small></label>
+      <p class="err" id="targetErr" hidden></p>
+      <p class="meta" id="estimate" hidden></p>
+    </div>
+    <label class="f" id="qualityBox" hidden><span data-t="quality"></span>
+      <select class="in" id="level" style="max-width:320px"><option value="alta" data-t="lvAlta"></option><option value="web" data-t="lvWeb" selected></option><option value="leve" data-t="lvLeve"></option></select></label>
+    <label class="f"><span data-t="format"></span>
+      <select class="in" id="format" style="max-width:320px"><option value="mp4" data-t="fmMp4"></option><option value="av1" data-t="fmAv1"></option><option value="ambos" data-t="fmAmbos"></option></select>
+      <small id="formatHint"></small></label>
+    <label class="check"><input type="checkbox" id="vmaf" checked><span><span data-t="vmaf"></span><br><span class="meta" data-t="vmafHint"></span></span></label>
+    <label class="check"><input type="checkbox" id="noAudio"><span><span data-t="noAudio"></span><br><span class="meta" data-t="noAudioHint"></span></span></label>
+    <p class="err" id="startErr" hidden></p>
+    <div class="row"><button class="btn" id="start"></button><span class="meta" id="startHint"></span></div>
+  </section>
+
+  <section class="card">
+    <div><h2 data-t="jobsTitle"></h2><p class="meta" data-t="jobsHint"></p></div>
+    <div id="jobs" style="display:flex;flex-direction:column;gap:12px"></div>
+  </section>
+
+  <p class="meta" data-t="privacy"></p>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const T = {
+  'pt-BR': {
+    title: 'Compressor de vídeo', eyebrow: 'Ferramentas de produção',
+    description: 'Reduza o tamanho de vídeos para colocar no deploy sem perder qualidade: escolha o tamanho final (por exemplo 400, 100 ou 50 MB) ou mantenha a qualidade. Aceita arquivos do Mac e links do YouTube. Tudo roda no seu Mac.',
+    ready: 'Motor ligado neste Mac, versão {v}', busy: 'Comprimindo agora', folder: 'Os vídeos prontos ficam em {f}',
+    noFfmpeg: 'Falta o ffmpeg. Rode o comando de instalação de novo.', noYtdlp: 'Para baixar links falta o yt-dlp. Rode o comando de instalação de novo.',
+    noVmaf: 'O ffmpeg deste Mac não mede qualidade (VMAF). Os vídeos saem sem a nota.', offline: 'O motor parou de responder. Confira se ele está ligado e recarregue.',
+    srcTitle: '1. Vídeos', srcHint: 'Escolha arquivos do Mac ou cole links. Cada um vira um item na fila.',
+    drop: 'Clique para escolher vídeos no Mac', dropHint: 'ou arraste os arquivos para cá. Pelo clique é mais rápido para arquivos grandes, porque não faz cópia.',
+    picking: 'Escolha os vídeos na janela que abriu', pickPrompt: 'Escolha os vídeos para comprimir',
+    linkLabel: 'Link do YouTube ou de outro site', rights: 'Use só vídeos que a EBAC tem direito de usar, como os do canal da própria EBAC.',
+    linkInvalid: 'Cole um link que comece com https://', addLink: 'Adicionar link', willDownload: 'Será baixado na melhor qualidade',
+    uploading: 'Copiando para o motor, {p}%', remove: 'Tirar da lista',
+    setTitle: '2. Como comprimir', setHint: 'O tamanho final serve para limites de deploy. Manter a qualidade dá o menor arquivo sem perda visível.',
+    modeTarget: 'Tamanho final', modeQuality: 'Manter a qualidade', targets: 'Tamanhos (pode marcar vários; cada um vira uma versão)',
+    custom: 'Outros tamanhos em MB', customHint: 'Separe por vírgula. Exemplo: 200, 25', noTargets: 'Escolha pelo menos um tamanho.',
+    tooSmall: '{s} é pouco para um vídeo de {d}: a imagem ficaria muito ruim. Escolha um tamanho maior.',
+    estimate: 'Para {d} de vídeo: {l}. O motor testa trechos do próprio vídeo e escolhe a resolução que fica melhor em cada tamanho.', estimateItem: '{s} dá {k} kbps de imagem',
+    quality: 'Qualidade', lvAlta: 'Alta (quase igual ao original)', lvWeb: 'Web (equilíbrio, recomendado)', lvLeve: 'Leve (prioriza o tamanho)',
+    format: 'Formato', fmMp4: 'MP4 H.264 (recomendado)', fmAv1: 'MP4 AV1 (menor, navegadores novos)', fmAmbos: 'H.264 e AV1 (as duas versões)',
+    fhMp4: 'Toca em qualquer navegador, celular e editor.', fhAv1: 'Cerca de metade do tamanho do H.264 na mesma qualidade, mas não toca em aparelhos antigos.', fhAmbos: 'Para usar no site com o AV1 primeiro e o H.264 de reserva.',
+    vmaf: 'Medir a qualidade de cada versão (VMAF)', vmafHint: 'Compara com o original, quadro a quadro, e dá uma nota de 0 a 100. Leva alguns minutos a mais.',
+    noAudio: 'Tirar o áudio', noAudioHint: 'Para vídeos de fundo, que tocam sem som.',
+    start: 'Comprimir ({n})', queued: 'Na fila do motor', needsVideo: 'Escolha pelo menos um vídeo ou link.',
+    jobsTitle: '3. Fila e resultados', jobsHint: 'Os vídeos são comprimidos um de cada vez. Pode fechar esta janela: o motor continua.', empty: 'Nenhum vídeo comprimido ainda.',
+    sizes: 'Tamanhos: {l}', version: 'Versão {n} de {t}: {name}',
+    st_queued: 'Na fila', st_running: 'Comprimindo', st_done: 'Pronto', st_failed: 'Falhou', st_canceled: 'Cancelado',
+    sg_baixar: 'Baixando o vídeo', sg_analisar: 'Testando resoluções em trechos do vídeo', sg_passo1: 'Primeira passada: estudando o vídeo',
+    sg_passo2: 'Segunda passada: gravando o arquivo', sg_codificar: 'Gravando o arquivo', sg_qualidade: 'Medindo a qualidade',
+    colVersion: 'Versão', colSize: 'Tamanho', colRed: 'Redução', colRes: 'Resolução', colQual: 'Qualidade', colTime: 'Tempo',
+    less: '{v}% menor', vmafHelp: 'VMAF, de 0 a 100. A partir de 93 a diferença para o original quase não se nota; a partir de 95 é invisível.',
+    g_excellent: 'excelente', g_great: 'ótima', g_good: 'boa', g_fair: 'aceitável', g_weak: 'fraca',
+    larger: 'O original já cabe neste tamanho (ou ficaria maior comprimido). Use o próprio original.',
+    open: 'Abrir', reveal: 'Mostrar no Finder', cancel: 'Cancelar',
+    privacy: 'Os vídeos não saem do seu Mac: esta tela é servida pelo motor instalado nele.',
+    e_bad_link: 'Este link não é válido.', e_bad_request: 'O motor não entendeu o pedido. Recarregue e tente de novo.', e_busy: 'Este vídeo ainda está sendo comprimido.',
+    e_download_failed: 'Não foi possível baixar o vídeo do link. Confira se ele é público.', e_encode_failed: 'O ffmpeg não conseguiu comprimir este vídeo.',
+    e_internal: 'O motor não respondeu. Confira se ele está ligado.', e_interrupted: 'O motor foi desligado no meio do trabalho. Ponha o vídeo de novo na fila.',
+    e_no_space: 'Não há espaço livre suficiente no Mac.', e_no_ytdlp: 'Falta o yt-dlp para baixar links. Rode o comando de instalação de novo.',
+    e_not_found: 'O arquivo não foi encontrado no Mac.', e_not_video: 'Este arquivo não é um vídeo.', e_target_too_small: 'Tamanho pequeno demais para a duração deste vídeo.',
+    e_upload_incomplete: 'A cópia do arquivo foi interrompida. Tente de novo.', e_outside_folder: 'O motor só abre arquivos da pasta do Compressor.',
+  },
+  'en': {
+    title: 'Video compressor', eyebrow: 'Production tools',
+    description: 'Make videos smaller for a deploy without losing quality: pick the final size (for example 400, 100 or 50 MB) or keep the quality. Takes files from your Mac and YouTube links. Everything runs on your Mac.',
+    ready: 'Engine running on this Mac, version {v}', busy: 'Compressing now', folder: 'Finished videos are saved in {f}',
+    noFfmpeg: 'ffmpeg is missing. Run the install command again.', noYtdlp: 'yt-dlp is missing, so links cannot be downloaded. Run the install command again.',
+    noVmaf: 'The ffmpeg on this Mac cannot measure quality (VMAF). Videos come out without the score.', offline: 'The engine stopped answering. Check that it is running and reload.',
+    srcTitle: '1. Videos', srcHint: 'Pick files from your Mac or paste links. Each one becomes an item in the queue.',
+    drop: 'Click to pick videos on your Mac', dropHint: 'or drag the files here. Picking with a click is faster for big files, because nothing is copied.',
+    picking: 'Pick the videos in the window that opened', pickPrompt: 'Pick the videos to compress',
+    linkLabel: 'YouTube or other site link', rights: 'Only use videos EBAC has the right to use, such as those on the EBAC channel.',
+    linkInvalid: 'Paste a link that starts with https://', addLink: 'Add link', willDownload: 'Will be downloaded at the best quality',
+    uploading: 'Copying to the engine, {p}%', remove: 'Remove from the list',
+    setTitle: '2. How to compress', setHint: 'Final size is for deploy limits. Keep the quality gives the smallest file with no visible loss.',
+    modeTarget: 'Final size', modeQuality: 'Keep the quality', targets: 'Sizes (pick as many as you like; each one becomes a version)',
+    custom: 'Other sizes in MB', customHint: 'Separate with commas. Example: 200, 25', noTargets: 'Pick at least one size.',
+    tooSmall: '{s} is too little for a {d} video: the picture would look very bad. Pick a bigger size.',
+    estimate: 'For {d} of video: {l}. The engine tests clips of the video itself and picks the resolution that looks best at each size.', estimateItem: '{s} leaves {k} kbps for the picture',
+    quality: 'Quality', lvAlta: 'High (almost the same as the original)', lvWeb: 'Web (balanced, recommended)', lvLeve: 'Light (size first)',
+    format: 'Format', fmMp4: 'MP4 H.264 (recommended)', fmAv1: 'MP4 AV1 (smaller, newer browsers)', fmAmbos: 'H.264 and AV1 (both versions)',
+    fhMp4: 'Plays in any browser, phone and editor.', fhAv1: 'About half the size of H.264 at the same quality, but does not play on older devices.', fhAmbos: 'For a site that serves AV1 first with H.264 as the fallback.',
+    vmaf: 'Measure the quality of each version (VMAF)', vmafHint: 'Compares with the original, frame by frame, and gives a score from 0 to 100. Takes a few more minutes.',
+    noAudio: 'Remove the audio', noAudioHint: 'For background videos that play without sound.',
+    start: 'Compress ({n})', queued: 'In the engine queue', needsVideo: 'Pick at least one video or link.',
+    jobsTitle: '3. Queue and results', jobsHint: 'Videos are compressed one at a time. You can close this window: the engine keeps going.', empty: 'No videos compressed yet.',
+    sizes: 'Sizes: {l}', version: 'Version {n} of {t}: {name}',
+    st_queued: 'Queued', st_running: 'Compressing', st_done: 'Done', st_failed: 'Failed', st_canceled: 'Canceled',
+    sg_baixar: 'Downloading the video', sg_analisar: 'Testing resolutions on clips of the video', sg_passo1: 'First pass: studying the video',
+    sg_passo2: 'Second pass: writing the file', sg_codificar: 'Writing the file', sg_qualidade: 'Measuring the quality',
+    colVersion: 'Version', colSize: 'Size', colRed: 'Reduction', colRes: 'Resolution', colQual: 'Quality', colTime: 'Time',
+    less: '{v}% smaller', vmafHelp: 'VMAF, from 0 to 100. From 93 up the difference from the original is hard to notice; from 95 up it is invisible.',
+    g_excellent: 'excellent', g_great: 'great', g_good: 'good', g_fair: 'fair', g_weak: 'weak',
+    larger: 'The original already fits this size (or would come out bigger). Use the original itself.',
+    open: 'Open', reveal: 'Show in Finder', cancel: 'Cancel',
+    privacy: 'Videos never leave your Mac: this screen is served by the engine installed on it.',
+    e_bad_link: 'This link is not valid.', e_bad_request: 'The engine did not understand the request. Reload and try again.', e_busy: 'This video is still being compressed.',
+    e_download_failed: 'The video could not be downloaded from the link. Check that it is public.', e_encode_failed: 'ffmpeg could not compress this video.',
+    e_internal: 'The engine did not answer. Check that it is running.', e_interrupted: 'The engine was stopped in the middle of the work. Queue the video again.',
+    e_no_space: 'There is not enough free space on the Mac.', e_no_ytdlp: 'yt-dlp is missing, so links cannot be downloaded. Run the install command again.',
+    e_not_found: 'The file was not found on the Mac.', e_not_video: 'This file is not a video.', e_target_too_small: 'Size too small for the length of this video.',
+    e_upload_incomplete: 'Copying the file was interrupted. Try again.', e_outside_folder: 'The engine only opens files in the Compressor folder.',
+  },
+  'es-MX': {
+    title: 'Compresor de video', eyebrow: 'Herramientas de producción',
+    description: 'Reduce el tamaño de los videos para el deploy sin perder calidad: elige el tamaño final (por ejemplo 400, 100 o 50 MB) o mantén la calidad. Acepta archivos de tu Mac y enlaces de YouTube. Todo se hace en tu Mac.',
+    ready: 'Motor encendido en esta Mac, versión {v}', busy: 'Comprimiendo ahora', folder: 'Los videos listos se guardan en {f}',
+    noFfmpeg: 'Falta ffmpeg. Vuelve a ejecutar el comando de instalación.', noYtdlp: 'Falta yt-dlp para descargar enlaces. Vuelve a ejecutar el comando de instalación.',
+    noVmaf: 'El ffmpeg de esta Mac no mide la calidad (VMAF). Los videos salen sin la calificación.', offline: 'El motor dejó de responder. Revisa que esté encendido y recarga.',
+    srcTitle: '1. Videos', srcHint: 'Elige archivos de tu Mac o pega enlaces. Cada uno se vuelve un elemento de la fila.',
+    drop: 'Haz clic para elegir videos en tu Mac', dropHint: 'o arrastra los archivos aquí. Con un clic es más rápido para archivos grandes, porque no se copian.',
+    picking: 'Elige los videos en la ventana que se abrió', pickPrompt: 'Elige los videos para comprimir',
+    linkLabel: 'Enlace de YouTube o de otro sitio', rights: 'Usa solo videos que EBAC tenga derecho a usar, como los del canal de EBAC.',
+    linkInvalid: 'Pega un enlace que empiece con https://', addLink: 'Agregar enlace', willDownload: 'Se descargará con la mejor calidad',
+    uploading: 'Copiando al motor, {p}%', remove: 'Quitar de la lista',
+    setTitle: '2. Cómo comprimir', setHint: 'El tamaño final sirve para los límites del deploy. Mantener la calidad da el archivo más pequeño sin pérdida visible.',
+    modeTarget: 'Tamaño final', modeQuality: 'Mantener la calidad', targets: 'Tamaños (puedes marcar varios; cada uno se vuelve una versión)',
+    custom: 'Otros tamaños en MB', customHint: 'Sepáralos con comas. Ejemplo: 200, 25', noTargets: 'Elige al menos un tamaño.',
+    tooSmall: '{s} es muy poco para un video de {d}: la imagen se vería muy mal. Elige un tamaño mayor.',
+    estimate: 'Para {d} de video: {l}. El motor prueba fragmentos del propio video y elige la resolución que se ve mejor en cada tamaño.', estimateItem: '{s} deja {k} kbps para la imagen',
+    quality: 'Calidad', lvAlta: 'Alta (casi igual al original)', lvWeb: 'Web (equilibrio, recomendado)', lvLeve: 'Ligera (prioriza el tamaño)',
+    format: 'Formato', fmMp4: 'MP4 H.264 (recomendado)', fmAv1: 'MP4 AV1 (más pequeño, navegadores nuevos)', fmAmbos: 'H.264 y AV1 (las dos versiones)',
+    fhMp4: 'Se reproduce en cualquier navegador, celular y editor.', fhAv1: 'Cerca de la mitad del tamaño del H.264 con la misma calidad, pero no se reproduce en equipos antiguos.', fhAmbos: 'Para un sitio que sirve AV1 primero y H.264 de respaldo.',
+    vmaf: 'Medir la calidad de cada versión (VMAF)', vmafHint: 'Compara con el original, cuadro por cuadro, y da una calificación de 0 a 100. Tarda unos minutos más.',
+    noAudio: 'Quitar el audio', noAudioHint: 'Para videos de fondo, que se reproducen sin sonido.',
+    start: 'Comprimir ({n})', queued: 'En la fila del motor', needsVideo: 'Elige al menos un video o enlace.',
+    jobsTitle: '3. Fila y resultados', jobsHint: 'Los videos se comprimen uno a la vez. Puedes cerrar esta ventana: el motor sigue.', empty: 'Todavía no hay videos comprimidos.',
+    sizes: 'Tamaños: {l}', version: 'Versión {n} de {t}: {name}',
+    st_queued: 'En la fila', st_running: 'Comprimiendo', st_done: 'Listo', st_failed: 'Falló', st_canceled: 'Cancelado',
+    sg_baixar: 'Descargando el video', sg_analisar: 'Probando resoluciones en fragmentos del video', sg_passo1: 'Primera pasada: estudiando el video',
+    sg_passo2: 'Segunda pasada: escribiendo el archivo', sg_codificar: 'Escribiendo el archivo', sg_qualidade: 'Midiendo la calidad',
+    colVersion: 'Versión', colSize: 'Tamaño', colRed: 'Reducción', colRes: 'Resolución', colQual: 'Calidad', colTime: 'Tiempo',
+    less: '{v}% más pequeño', vmafHelp: 'VMAF, de 0 a 100. Desde 93 la diferencia con el original casi no se nota; desde 95 es invisible.',
+    g_excellent: 'excelente', g_great: 'muy buena', g_good: 'buena', g_fair: 'aceptable', g_weak: 'baja',
+    larger: 'El original ya cabe en este tamaño (o saldría más grande). Usa el original.',
+    open: 'Abrir', reveal: 'Mostrar en el Finder', cancel: 'Cancelar',
+    privacy: 'Los videos no salen de tu Mac: esta pantalla la sirve el motor instalado en ella.',
+    e_bad_link: 'Este enlace no es válido.', e_bad_request: 'El motor no entendió la solicitud. Recarga e inténtalo de nuevo.', e_busy: 'Este video todavía se está comprimiendo.',
+    e_download_failed: 'No se pudo descargar el video del enlace. Revisa que sea público.', e_encode_failed: 'ffmpeg no pudo comprimir este video.',
+    e_internal: 'El motor no respondió. Revisa que esté encendido.', e_interrupted: 'El motor se apagó a mitad del trabajo. Vuelve a poner el video en la fila.',
+    e_no_space: 'No hay suficiente espacio libre en la Mac.', e_no_ytdlp: 'Falta yt-dlp para descargar enlaces. Vuelve a ejecutar el comando de instalación.',
+    e_not_found: 'No se encontró el archivo en la Mac.', e_not_video: 'Este archivo no es un video.', e_target_too_small: 'Tamaño demasiado pequeño para la duración de este video.',
+    e_upload_incomplete: 'La copia del archivo se interrumpió. Inténtalo de nuevo.', e_outside_folder: 'El motor solo abre archivos de la carpeta del Compresor.',
+  },
+};
+
+const PRESETS = [400, 100, 50], MB = 1e6, MIN_KBPS = 80;
+const $ = (id) => document.getElementById(id);
+const st = { lang: 'pt-BR', mode: 'target', presets: [100], sources: [], jobs: [], status: null, nextId: 1, picking: false, busy: false };
+
+function pickLang() {
+  const q = new URLSearchParams(location.search).get('lang');
+  let saved = null; try { saved = localStorage.getItem('ebac_lang'); } catch (e) {}
+  const nav = (navigator.language || '').toLowerCase();
+  const cand = [q, saved, nav.startsWith('es') ? 'es-MX' : nav.startsWith('en') ? 'en' : null, 'pt-BR'];
+  return cand.find((c) => c && T[c]) || 'pt-BR';
+}
+function t(key, vars) {
+  const s = (T[st.lang] && T[st.lang][key]) || T['pt-BR'][key] || key;
+  return vars ? s.replace(/\{(\w+)\}/g, (a, k) => (k in vars ? String(vars[k]) : a)) : s;
+}
+const num = (n) => new Intl.NumberFormat(st.lang).format(n);
+function bytes(n) {
+  if (n == null) return '-';
+  if (n >= 1e9) return num(Math.round(n / 1e7) / 100) + ' GB';
+  if (n >= 1e6) return num(Math.round(n / 1e5) / 10) + ' MB';
+  return num(Math.max(1, Math.round(n / 1e3))) + ' KB';
+}
+function clock(s) {
+  s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, '0');
+  return h ? h + ':' + String(m).padStart(2, '0') + ':' + r : m + ':' + r;
+}
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+function toast(msg) { const b = $('toast'); b.textContent = msg; b.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => b.classList.remove('show'), 3000); }
+const errText = (code) => t('e_' + code) === 'e_' + code ? t('e_internal') : t('e_' + code);
+
+async function api(path, opts) {
+  let res;
+  try { res = await fetch('/v1/' + path, Object.assign({ cache: 'no-store' }, opts || {}, opts && opts.body && !(opts.body instanceof Blob) ? { headers: { 'Content-Type': 'application/json' } } : {})); }
+  catch (e) { throw { code: 'internal' }; }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw { code: body.error || 'internal' };
+  return body;
+}
+
+function parseTargets(text) {
+  const v = text.split(/[\s,;]+/).filter(Boolean).map(Number).filter((x) => isFinite(x) && x >= 1 && x <= 100000).map((x) => Math.round(x * 10) / 10);
+  return [...new Set(v)].sort((a, b) => b - a).slice(0, 6);
+}
+function videoKbps(mb, dur, audio) {
+  const total = (mb * MB * 8) / dur / 1000 * 0.97; const a = audio ? (total > 2000 ? 128 : total > 700 ? 96 : 64) : 0;
+  return Math.floor(total - a);
+}
+const grade = (v) => (v >= 95 ? 'excellent' : v >= 93 ? 'great' : v >= 88 ? 'good' : v >= 80 ? 'fair' : 'weak');
+const tone = (v) => (v >= 88 ? 'c-ok' : v >= 80 ? 'c-behind' : 'c-far');
+const isLink = (s) => { try { const u = new URL(s.trim()); return u.protocol === 'https:' || u.protocol === 'http:'; } catch (e) { return false; } };
+
+/* ---------------------------------------------------------------- texts */
+function applyTexts() {
+  document.documentElement.lang = st.lang;
+  document.title = t('title') + ' | EBAC28';
+  document.querySelectorAll('[data-t]').forEach((n) => { n.textContent = t(n.dataset.t); });
+  $('lang').value = st.lang;
+  $('dropText').textContent = st.picking ? t('picking') : t('drop');
+  renderAll();
+}
+
+/* ---------------------------------------------------------------- engine */
+async function refresh() {
+  try {
+    const [s, j] = await Promise.all([api('status'), api('jobs')]);
+    st.status = s; st.jobs = j.jobs;
+  } catch (e) { st.status = null; }
+  renderEngine(); renderStart();
+  const snap = JSON.stringify(st.jobs) + st.lang;
+  if (snap !== st.lastJobs) { st.lastJobs = snap; renderJobs(); }
+  const active = st.jobs.some((j) => j.state === 'running' || j.state === 'queued');
+  clearTimeout(refresh.h); refresh.h = setTimeout(refresh, active ? 1500 : 4000);
+}
+function renderEngine() {
+  const s = st.status, chip = $('engineChip'), warn = $('engineWarn');
+  if (!s) { chip.className = 'chip c-far'; chip.textContent = t('offline'); $('engineFolder').textContent = ''; warn.hidden = true; return; }
+  chip.className = 'chip c-ok'; chip.textContent = t('ready', { v: s.version }) + (s.busy ? ' · ' + t('busy') : '');
+  $('engineFolder').textContent = t('folder', { f: s.folder });
+  const w = [!s.ffmpeg && t('noFfmpeg'), s.ffmpeg && !s.vmaf && t('noVmaf'), !s.ytdlp && t('noYtdlp')].filter(Boolean);
+  warn.hidden = !w.length; warn.textContent = w.join(' ');
+}
+
+/* ---------------------------------------------------------------- sources */
+async function pick() {
+  if (st.picking || !st.status) return;
+  st.picking = true; $('dropText').textContent = t('picking');
+  try { const r = await api('pick', { method: 'POST', body: JSON.stringify({ prompt: t('pickPrompt') }) }); addFiles(r.files); }
+  catch (e) { toast(errText(e.code)); }
+  finally { st.picking = false; $('dropText').textContent = t('drop'); }
+}
+function addFiles(files) {
+  const ok = files.filter((f) => !f.not_video);
+  if (ok.length < files.length) toast(t('e_not_video'));
+  for (const f of ok) if (!st.sources.some((s) => s.kind === 'file' && s.file.path === f.path)) st.sources.push({ id: st.nextId++, kind: 'file', file: f });
+  renderSources(); renderSettings();
+}
+function upload(files) {
+  for (const file of files) {
+    const item = { id: st.nextId++, kind: 'upload', name: file.name, size: file.size, pct: 0 };
+    st.sources.push(item);
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', '/v1/upload?name=' + encodeURIComponent(file.name));
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) { item.pct = (100 * e.loaded) / e.total; renderSources(); } };
+    xhr.onload = () => {
+      let b = {}; try { b = JSON.parse(xhr.responseText); } catch (e) {}
+      const i = st.sources.indexOf(item);
+      if (xhr.status < 300 && b.file && !b.file.not_video) st.sources[i] = { id: item.id, kind: 'file', file: b.file };
+      else item.failed = (b.file && b.file.not_video) ? 'not_video' : (b.error || 'internal');
+      renderSources(); renderSettings();
+    };
+    xhr.onerror = () => { item.failed = 'internal'; renderSources(); };
+    xhr.send(file);
+  }
+  renderSources();
+}
+function renderSources() {
+  const ul = $('sources'); ul.replaceChildren();
+  for (const s of st.sources) {
+    const name = s.kind === 'file' ? s.file.name : s.kind === 'link' ? s.url : s.name;
+    let info = null;
+    if (s.kind === 'file') info = el('span', { class: 'meta' }, [bytes(s.file.size), s.file.duration ? clock(s.file.duration) : null, s.file.width ? s.file.width + 'x' + s.file.height : null].filter(Boolean).join(' · '));
+    if (s.kind === 'link') info = el('span', { class: 'chip c-none' }, t('willDownload'));
+    if (s.kind === 'upload') info = s.failed ? el('span', { class: 'chip c-far' }, errText(s.failed)) : el('span', { class: 'meta' }, t('uploading', { p: num(Math.round(s.pct)) }));
+    ul.append(el('li', { class: 'tile' }, el('span', { class: 'name', title: name }, name), info,
+      el('button', { class: 'x', title: t('remove'), 'aria-label': t('remove'), disabled: s.kind === 'upload' && !s.failed,
+        onclick: () => { st.sources = st.sources.filter((x) => x !== s); renderSources(); renderSettings(); } }, '×')));
+  }
+}
+
+/* ---------------------------------------------------------------- settings */
+function targets() { return st.mode === 'target' ? parseTargets(st.presets.concat([$('custom').value]).join(' ')) : []; }
+function renderSettings() {
+  $('modeTarget').classList.toggle('on', st.mode === 'target'); $('modeQuality').classList.toggle('on', st.mode === 'quality');
+  $('targetBox').hidden = st.mode !== 'target'; $('qualityBox').hidden = st.mode !== 'quality';
+  const box = $('presets'); box.replaceChildren();
+  for (const mb of PRESETS) box.append(el('button', { class: 'btn-o' + (st.presets.includes(mb) ? ' on' : ''), 'aria-pressed': String(st.presets.includes(mb)),
+    onclick: () => { st.presets = st.presets.includes(mb) ? st.presets.filter((x) => x !== mb) : st.presets.concat([mb]); renderSettings(); } }, num(mb) + ' MB'));
+  $('formatHint').textContent = t({ mp4: 'fhMp4', av1: 'fhAv1', ambos: 'fhAmbos' }[$('format').value]);
+  const tg = targets(), noAudio = $('noAudio').checked;
+  const durs = st.sources.filter((s) => s.kind === 'file' && s.file.duration).map((s) => s.file.duration);
+  const longest = durs.length ? Math.max(...durs) : null;
+  const small = longest ? tg.filter((mb) => videoKbps(mb, longest, !noAudio) < MIN_KBPS) : [];
+  const err = $('targetErr'), est = $('estimate');
+  err.hidden = true; est.hidden = true;
+  if (st.mode === 'target' && !tg.length) { err.hidden = false; err.textContent = t('noTargets'); }
+  else if (small.length) { err.hidden = false; err.textContent = t('tooSmall', { s: num(small[small.length - 1]) + ' MB', d: clock(longest) }); }
+  else if (longest && tg.length) { est.hidden = false; est.textContent = t('estimate', { d: clock(longest), l: tg.map((mb) => t('estimateItem', { s: num(mb) + ' MB', k: num(videoKbps(mb, longest, !noAudio)) })).join(', ') }); }
+  st.blocked = (st.mode === 'target' && !tg.length) || small.length > 0;
+  renderStart();
+}
+function renderStart() {
+  const runnable = st.sources.filter((s) => s.kind !== 'upload');
+  const uploading = st.sources.some((s) => s.kind === 'upload' && !s.failed);
+  $('start').textContent = t('start', { n: num(runnable.length) });
+  $('start').disabled = !st.status || !st.status.ffmpeg || st.busy || uploading || !runnable.length || st.blocked;
+  $('startHint').textContent = runnable.length ? '' : t('needsVideo');
+}
+async function start() {
+  st.busy = true; renderStart(); $('startErr').hidden = true;
+  const base = { targets_mb: targets(), format: $('format').value, quality: $('level').value, check_quality: $('vmaf').checked, no_audio: $('noAudio').checked };
+  const done = [];
+  try {
+    for (const s of st.sources.filter((x) => x.kind !== 'upload')) {
+      const source = s.kind === 'file' ? { kind: 'file', path: s.file.path } : { kind: 'link', url: s.url };
+      await api('jobs', { method: 'POST', body: JSON.stringify(Object.assign({ source }, base)) });
+      done.push(s);
+    }
+    toast(t('queued'));
+  } catch (e) { $('startErr').hidden = false; $('startErr').textContent = errText(e.code); }
+  st.sources = st.sources.filter((s) => !done.includes(s)); st.busy = false;
+  renderSources(); renderSettings(); refresh();
+}
+
+/* ---------------------------------------------------------------- jobs */
+function versionName(j, target, codec) {
+  return [target ? num(target) + ' MB' : t({ alta: 'lvAlta', web: 'lvWeb', leve: 'lvLeve' }[j.quality]), codec ? (codec === 'h264' ? 'H.264' : 'AV1') : null].filter(Boolean).join(' · ');
+}
+async function act(path, opts) { try { await api(path, opts); refresh(); } catch (e) { toast(errText(e.code)); } }
+function renderJobs() {
+  const box = $('jobs'); box.replaceChildren();
+  const jobs = [...st.jobs].sort((a, b) => b.created - a.created);
+  if (!jobs.length) { box.append(el('p', { class: 'meta' }, t('empty'))); return; }
+  for (const j of jobs) {
+    const total = Math.max(1, j.targets_mb.length) * (j.format === 'ambos' ? 2 : 1);
+    const toneOf = { queued: 'c-none', running: 'c-done', done: 'c-ok', failed: 'c-far', canceled: 'c-none' }[j.state];
+    const info = [j.info ? bytes(j.info.size) : null, j.info ? clock(j.info.duration) : null, j.info ? j.info.width + 'x' + j.info.height : null,
+      j.targets_mb.length ? t('sizes', { l: j.targets_mb.map((mb) => num(mb) + ' MB').join(', ') }) : t({ alta: 'lvAlta', web: 'lvWeb', leve: 'lvLeve' }[j.quality]),
+      t({ mp4: 'fmMp4', av1: 'fmAv1', ambos: 'fmAmbos' }[j.format])].filter(Boolean).join(' · ');
+    const actions = el('div', { class: 'row', style: 'align-items:center' }, el('span', { class: 'chip ' + toneOf }, t('st_' + j.state)),
+      (j.state === 'running' || j.state === 'queued') ? el('button', { class: 'btn-o sm', onclick: () => act('jobs/' + j.id + '/cancel', { method: 'POST', body: '{}' }) }, t('cancel'))
+        : el('button', { class: 'x', title: t('remove'), 'aria-label': t('remove'), onclick: () => act('jobs/' + j.id, { method: 'DELETE' }) }, '×'));
+    const card = el('div', { class: 'job' }, el('div', { class: 'top' }, el('div', null, el('div', { class: 'title' }, j.name), el('div', { class: 'meta' }, info)), actions));
+    if (j.state === 'running') {
+      const stage = j.stage ? t('sg_' + j.stage) : t('st_running');
+      const line = j.stage === 'baixar' ? stage : t('version', { n: num(Math.min(j.results.length + 1, total)), t: num(total), name: versionName(j, j.target_mb, j.codec) }) + ' · ' + stage;
+      const pct = Math.round((j.stage_pct || 0) * 100);
+      card.append(el('div', null, el('div', { class: 'meta' }, line),
+        el('div', { class: 'row', style: 'align-items:center;margin-top:6px' }, el('div', { class: 'bar' }, el('span', { style: 'width:' + (pct ? Math.max(3, pct) : 0) + '%' })), el('span', { class: 'meta' }, num(pct) + '%'))));
+    }
+    if (j.state === 'failed' && j.error) card.append(el('p', { class: 'err' }, errText(j.error)));
+    if (j.results.length) {
+      const rows = j.results.map((r) => {
+        const name = el('td', { class: 'v' }, versionName(j, r.target_mb, r.codec));
+        if (r.error || r.larger) return el('tr', null, name, el('td', { colspan: '6', class: 'wrap ' + (r.error ? 'err' : 'meta') }, r.error ? errText(r.error) : t('larger')));
+        const red = r.original && r.size != null ? Math.max(0, Math.round((1 - r.size / r.original) * 1000) / 10) : null;
+        return el('tr', null, name, el('td', null, bytes(r.size)), el('td', null, red == null ? '-' : t('less', { v: num(red) })), el('td', null, r.dims || '-'),
+          el('td', null, r.vmaf == null ? '-' : el('span', { class: 'chip ' + tone(r.vmaf) }, num(r.vmaf) + ', ' + t('g_' + grade(r.vmaf)))),
+          el('td', null, r.seconds == null ? '-' : clock(r.seconds)),
+          el('td', { class: 'right' }, el('button', { class: 'btn-o sm', onclick: () => act('open', { method: 'POST', body: JSON.stringify({ path: r.path, reveal: false }) }) }, t('open')), ' ',
+            el('button', { class: 'btn-o sm', onclick: () => act('open', { method: 'POST', body: JSON.stringify({ path: r.path, reveal: true }) }) }, t('reveal'))));
+      });
+      card.append(el('div', { class: 'scroll' }, el('table', null,
+        el('thead', null, el('tr', null, el('th', null, t('colVersion')), el('th', null, t('colSize')), el('th', null, t('colRed')), el('th', null, t('colRes')),
+          el('th', { title: t('vmafHelp') }, t('colQual')), el('th', null, t('colTime')), el('th', null))),
+        el('tbody', null, rows))));
+    }
+    box.append(card);
+  }
+}
+function renderAll() { renderEngine(); renderSources(); renderSettings(); st.lastJobs = null; renderJobs(); }
+
+/* ---------------------------------------------------------------- wiring */
+st.lang = pickLang();
+$('lang').addEventListener('change', (e) => { st.lang = e.target.value; try { localStorage.setItem('ebac_lang', st.lang); } catch (x) {} applyTexts(); });
+const drop = $('drop');
+drop.addEventListener('click', pick);
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+drop.addEventListener('dragenter', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragover', (e) => e.preventDefault());
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (st.status && e.dataTransfer.files.length) upload(e.dataTransfer.files); });
+function addLink() { const v = $('link').value.trim(); if (!isLink(v)) { toast(t('linkInvalid')); return; } st.sources.push({ id: st.nextId++, kind: 'link', url: v }); $('link').value = ''; renderSources(); renderSettings(); }
+$('addLink').addEventListener('click', addLink);
+$('link').addEventListener('keydown', (e) => { if (e.key === 'Enter') addLink(); });
+$('modeTarget').addEventListener('click', () => { st.mode = 'target'; renderSettings(); });
+$('modeQuality').addEventListener('click', () => { st.mode = 'quality'; renderSettings(); });
+['custom', 'format', 'noAudio', 'level', 'vmaf'].forEach((id) => $(id).addEventListener('input', renderSettings));
+$('start').addEventListener('click', start);
+applyTexts();
+refresh();
+</script>
+</body>
+</html>
