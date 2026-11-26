@@ -39,8 +39,11 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
-echo "3/5  Motor e Info.plist"
+echo "3/5  Motor, ferramentas embutidas e Info.plist"
 cp engine/{motor.py,comprime_video.py,app.html} "$APP/Contents/Resources/engine/"
+# ffmpeg, Python, yt-dlp e deno dentro do app (Apple Silicon), para não depender de Homebrew nem de Terminal
+python3 scripts/bundle_deps.py build/deps
+ditto build/deps "$APP/Contents/Resources/deps"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -82,6 +85,7 @@ echo "     Instalador .pkg"
 PKGROOT=build/pkgroot
 rm -rf "$PKGROOT" && mkdir -p "$PKGROOT"
 ditto --norsrc --noextattr "$APP" "$PKGROOT/$NOME.app"
+chmod -R u+w "$PKGROOT"
 xattr -cr "$PKGROOT"
 codesign --verify --deep --strict "$PKGROOT/$NOME.app"
 export COPYFILE_DISABLE=1  # sem arquivos ._ no pacote

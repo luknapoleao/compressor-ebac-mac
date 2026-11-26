@@ -27,11 +27,10 @@ Baixa a versão mais recente, confere a soma de verificação, instala em Aplica
 2. Arraste **Compressor EBAC** para **Aplicativos**.
 3. Abra pelo Launchpad ou pela pasta Aplicativos.
 
-Precisa de macOS 13 ou mais novo (Apple Silicon ou Intel). O Compressor usa `ffmpeg` e `yt-dlp` (pelo Homebrew).
-Se faltarem, o app mostra o botão **Instalar**: o Terminal abre, pede a senha do Mac uma vez, instala o Homebrew se
-faltar (instalador oficial de brew.sh) e depois `ffmpeg`, `yt-dlp` e `python`. O app percebe sozinho quando
-termina e abre o Compressor. Só funciona para usuário administrador do Mac; para os outros, o Terminal avisa para
-pedir ao suporte de TI.
+**Tudo vem dentro do app:** ffmpeg, ffprobe, Python, yt-dlp e deno (que o YouTube exige) estão em
+`Contents/Resources/deps`. Em Mac com chip Apple (M1 ou mais novo) não precisa de Homebrew, Terminal nem
+internet para instalar nada; a pessoa só instala o app e autoriza. Precisa do macOS 13 ou mais novo. Num Mac Intel
+o app usa as ferramentas do Homebrew e, se faltarem, mostra o botão **Instalar**.
 
 O app é assinado só localmente (sem conta de desenvolvedor da Apple). No Mac onde foi gerado abre direto. Em outro
 Mac, um DMG que chegou pela internet (chat, e-mail, Drive, AirDrop) vem marcado como "baixado", e o Gatekeeper
@@ -65,7 +64,9 @@ Para não ter esse passo, o app precisa ser assinado e notarizado com uma conta 
 scripts/build.sh
 ```
 
-Compila para arm64 e x86_64, desenha o ícone (`scripts/icon.swift`), monta `build/Compressor EBAC.app`, assina
+Compila para arm64 e x86_64, embute as ferramentas (`scripts/bundle_deps.py`, a partir do Homebrew deste Mac:
+copia ffmpeg, Python enxuto, yt-dlp e deno, troca os caminhos /opt/homebrew por caminhos relativos e assina cada
+binário), desenha o ícone (`scripts/icon.swift`), monta `build/Compressor EBAC.app`, assina
 localmente e cria `dist/Compressor-EBAC-<versão>.dmg` e o instalador `dist/Instalar-Compressor-EBAC-<versão>.pkg`
 (textos em `installer/`, nos três idiomas). A versão está em `VERSION`. Também gera `dist/Compressor-EBAC.zip`, a soma `.sha256` e
 `dist/instalar-app.sh`, que vão juntos na release do GitHub:

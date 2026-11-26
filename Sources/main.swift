@@ -84,8 +84,23 @@ final class Engine {
         logURL = logs.appendingPathComponent("compressor-ebac-app.log")
     }
 
+    /// Ferramentas embutidas no app (ffmpeg, ffprobe, deno, yt-dlp e Python), montadas por scripts/bundle_deps.py.
+    /// São para Apple Silicon; num Mac Intel o app usa as do Homebrew.
+    static let depsDir: URL = Bundle.main.resourceURL!.appendingPathComponent("deps")
+    static var bundledPython: String { depsDir.appendingPathComponent("python/bin/python3.15").path }
+    static var hasBundledTools: Bool {
+        #if arch(arm64)
+        return FileManager.default.isExecutableFile(atPath: depsDir.appendingPathComponent("bin/ffmpeg").path)
+            && FileManager.default.isExecutableFile(atPath: bundledPython)
+        #else
+        return false
+        #endif
+    }
+    /// PATH do motor: primeiro as ferramentas do app, depois as do sistema/Homebrew.
+    static var enginePath: String { hasBundledTools ? depsDir.appendingPathComponent("bin").path + ":" + SEARCH_PATH : SEARCH_PATH }
+
     static func which(_ name: String) -> String? {
-        for dir in SEARCH_PATH.split(separator: ":") {
+        for dir in enginePath.split(separator: ":") {
             let path = "\(dir)/\(name)"
             if FileManager.default.isExecutableFile(atPath: path) { return path }
         }
@@ -94,7 +109,8 @@ final class Engine {
 
     /// Python que de fato roda (o /usr/bin/python3 sem as Command Line Tools é só um atalho que pede instalação).
     static func python() -> String? {
-        for cand in ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] where FileManager.default.isExecutableFile(atPath: cand) {
+        let candidatos = (hasBundledTools ? [bundledPython] : []) + ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
+        for cand in candidatos where FileManager.default.isExecutableFile(atPath: cand) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: cand)
             p.arguments = ["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)"]
@@ -134,10 +150,16 @@ final class Engine {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: py)
-        p.arguments = [engineDir.appendingPathComponent("motor.py").path, "--porta", String(ENGINE_PORT)]
+        // -I: ignora PYTHONPATH e pacotes do usuário; -B: não grava __pycache__ dentro do app (quebraria a assinatura)
+        p.arguments = ["-I", "-B", engineDir.appendingPathComponent("motor.py").path, "--porta", String(ENGINE_PORT)]
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = SEARCH_PATH
-        env["PYTHONDONTWRITEBYTECODE"] = "1"  // não grava __pycache__ dentro do app (quebraria a assinatura)
+        env["PATH"] = Engine.enginePath
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        if Engine.hasBundledTools {
+            // certificados HTTPS para os downloads (sem Homebrew não há os do OpenSSL dele)
+            let certs = Engine.depsDir.appendingPathComponent("python/lib/python3.15/site-packages/certifi/cacert.pem").path
+            if FileManager.default.fileExists(atPath: certs) { env["SSL_CERT_FILE"] = certs }
+        }
         p.environment = env
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         if let log = try? FileHandle(forWritingTo: logURL) {
