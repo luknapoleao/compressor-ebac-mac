@@ -422,7 +422,11 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
 
             t0 = time.time()
             res = {"alvo_mb": alvo, "codec": codec, "arquivo": str(saida), "original": tam_orig}
-            if alvo and alvo * MB >= tam_orig and not args.forcar:
+            cabe = bool(alvo and alvo * MB >= tam_orig and not args.forcar)
+            # já é um MP4 no formato pedido? (um MKV em AV1 baixado do YouTube não é: precisa virar MP4)
+            mesmo_formato = entrada.suffix.lower() == ".mp4" and meta["codec"] == codec
+            converter = cabe and not mesmo_formato
+            if cabe and mesmo_formato:
                 # o original já cabe no tamanho pedido: comprimir só gastaria tempo e perderia qualidade
                 print(f"  {alvo:g} MB: o original ({mb(tam_orig)}) já cabe; mantendo o original.", flush=True)
                 res.update({"maior_que_original": True, "arquivo": None})
@@ -431,17 +435,20 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                     ao_resultado(res)
                 continue
             try:
-                if alvo:
-                    plano = codificar_alvo(entrada, saida, codec, args, meta, alvo)
-                    if plano is None:
-                        raise RuntimeError("o ffmpeg não conseguiu codificar este vídeo")
-                    res.update({"video_kbps": plano["video_kbps"], "testes": plano.get("testes", [])})
-                else:
+                # sem tamanho, ou já cabe mas em outro formato: codifica pela qualidade (sem inflar até o tamanho)
+                if not alvo or converter:
                     crf = args.crf if args.crf is not None else CRF[codec][args.qualidade]
                     com_audio = meta["tem_audio"] and not args.sem_audio
                     if not rodar(montar_comando(entrada, saida, codec, args, com_audio, args.altura_max or 1080,
                                                 crf=crf, audio_kbps=args.audio_kbps), "codificar", meta["duracao"]):
                         raise RuntimeError("o ffmpeg não conseguiu codificar este vídeo")
+                    if converter and saida.stat().st_size > alvo * MB:  # passou do tamanho: vai pelo tamanho
+                        converter = False
+                if alvo and not converter:
+                    plano = codificar_alvo(entrada, saida, codec, args, meta, alvo)
+                    if plano is None:
+                        raise RuntimeError("o ffmpeg não conseguiu codificar este vídeo")
+                    res.update({"video_kbps": plano["video_kbps"], "testes": plano.get("testes", [])})
             except RuntimeError as e:
                 print(f"  erro: {e}", flush=True)
                 res["erro"] = str(e)
@@ -462,7 +469,7 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                     linha += f"  | VMAF {vmaf:.1f} ({selo_vmaf(vmaf)})"
             print(linha, flush=True)
 
-            if tam_novo >= tam_orig and not args.forcar:
+            if tam_novo >= tam_orig and not args.forcar and not converter:
                 print("    ficou maior que o original (o vídeo já estava bem comprimido); mantendo o original.")
                 saida.unlink()
                 res.update({"maior_que_original": True, "arquivo": None})
