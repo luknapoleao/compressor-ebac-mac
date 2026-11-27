@@ -36,6 +36,7 @@ h2 { margin: 0 0 4px; font-size: 20px; line-height: 28px; color: var(--ink); fon
 p { margin: 0; }
 .meta { font-size: 14px; line-height: 20px; color: var(--meta); }
 .err { font-size: 14px; color: var(--far-fg); }
+.detail { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-word; margin-top: 4px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .btn, .btn-o { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
@@ -483,6 +484,7 @@ function renderJobs() {
         el('div', { class: 'row', style: 'align-items:center;margin-top:6px' }, el('div', { class: 'bar' }, el('span', { style: 'width:' + (pct ? Math.max(3, pct) : 0) + '%' })), el('span', { class: 'meta' }, num(pct) + '%'))));
     }
     if (j.state === 'failed' && j.error) card.append(el('p', { class: 'err' }, errText(j.error)));
+    if (j.state === 'failed' && j.detail) card.append(el('p', { class: 'meta detail' }, String(j.detail).slice(0, 300)));
     if (j.results.length) {
       const rows = j.results.map((r) => {
         const name = el('td', { class: 'v' }, versionName(j, r.target_mb, r.codec));

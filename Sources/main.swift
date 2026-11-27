@@ -92,9 +92,18 @@ final class Engine {
         #if arch(arm64)
         return FileManager.default.isExecutableFile(atPath: depsDir.appendingPathComponent("bin/ffmpeg").path)
             && FileManager.default.isExecutableFile(atPath: bundledPython)
+            && macOSRunsBundledTools
         #else
         return false
         #endif
+    }
+    /// As ferramentas embutidas vêm das garrafas do Homebrew e só rodam a partir do macOS gravado em deps/MIN_MACOS;
+    /// num macOS mais antigo o app usa as do Homebrew do próprio Mac.
+    static var macOSRunsBundledTools: Bool {
+        let texto = (try? String(contentsOf: depsDir.appendingPathComponent("MIN_MACOS"), encoding: .utf8)) ?? "27.0"
+        let partes = texto.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".").compactMap { Int($0) }
+        let minimo = OperatingSystemVersion(majorVersion: partes.first ?? 27, minorVersion: partes.count > 1 ? partes[1] : 0, patchVersion: 0)
+        return ProcessInfo.processInfo.isOperatingSystemAtLeast(minimo)
     }
     /// PATH do motor: primeiro as ferramentas do app, depois as do sistema/Homebrew.
     static var enginePath: String { hasBundledTools ? depsDir.appendingPathComponent("bin").path + ":" + SEARCH_PATH : SEARCH_PATH }

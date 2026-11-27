@@ -24,6 +24,8 @@ from pathlib import Path
 BREW = Path("/opt/homebrew")
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "build/deps").resolve()
 PYVER = "3.15"
+# macOS mínimo das ferramentas embutidas (o das garrafas do Homebrew usadas). Abaixo disso o app usa o Homebrew do Mac.
+PISO_MACOS = os.environ.get("PISO_MACOS", "27.0")
 PYFW = (BREW / f"opt/python@{PYVER}/Frameworks/Python.framework/Versions/{PYVER}").resolve()
 YTDLP_SITE = (BREW / f"opt/yt-dlp/libexec/lib/python{PYVER}/site-packages").resolve()
 
@@ -134,7 +136,8 @@ def main():
         '#!/bin/sh\n'
         '# yt-dlp com o Python embutido no Compressor EBAC\n'
         'D="$(cd "$(dirname "$0")/.." && pwd)"\n'
-        f'exec "$D/python/bin/python{PYVER}" -I -m yt_dlp "$@"\n'
+        '# sempre o deno do pacote (sem isso o yt-dlp pode achar um deno do Homebrew que não roda aqui)\n'
+        f'exec "$D/python/bin/python{PYVER}" -I -m yt_dlp --js-runtimes "deno:$D/bin/deno" "$@"\n'
     )
     wrapper.chmod(0o755)
 
@@ -187,6 +190,26 @@ def main():
     sobrou = [f"{f}: {r}" for f in OUT.rglob("*") if is_macho(f) for r in deps_of(f) if "/opt/homebrew" in r]
     if sobrou:
         sys.exit("ainda aponta para o Homebrew:\n" + "\n".join(sobrou[:20]))
+
+    # 5b) macOS mínimo: algumas bibliotecas do Homebrew saem marcadas para a versão exata deste Mac (ex.: 27.2),
+    # e num Mac com 27.0 ou 27.1 o macOS se recusa a carregá-las (o deno não abria e o YouTube falhava).
+    # Elas não usam nada que só exista na versão nova, então baixamos a marca para o piso do resto do pacote.
+    marcas: dict[Path, tuple[str, str]] = {}
+    for f in OUT.rglob("*"):
+        if is_macho(f):
+            info = sh("vtool", "-show-build", str(f))
+            minos = re.search(r"minos (\S+)", info)
+            sdk = re.search(r"sdk (\S+)", info)
+            if minos and sdk:
+                marcas[f] = (minos.group(1), sdk.group(1))
+    def ver(v: str) -> tuple[int, ...]:
+        return tuple(int(x) for x in v.split("."))
+    piso = PISO_MACOS
+    for f, (minos, sdk) in marcas.items():
+        if ver(minos) > ver(piso):
+            sh("vtool", "-set-build-version", "macos", piso, sdk, "-replace", "-output", str(f), str(f))
+            print(f"  macOS mínimo {minos} -> {piso}: {f.relative_to(OUT)}")
+    (OUT / "MIN_MACOS").write_text(piso + "\n")
 
     # 6) assinar de novo cada binário (o install_name_tool invalida a assinatura)
     for f in OUT.rglob("*"):
