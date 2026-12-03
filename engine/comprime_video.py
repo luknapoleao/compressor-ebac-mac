@@ -288,7 +288,7 @@ def montar_comando(entrada: Path, saida: Path, codec: str, args, com_audio: bool
             cmd += ["-b:v", f"{video_kbps}k", "-maxrate", f"{int(video_kbps * 2)}k",
                     "-bufsize", f"{int(video_kbps * 4)}k", "-g", "300", "-x264-params", "aq-mode=3"]
             if passo:
-                cmd += ["-pass", str(passo), "-passlogfile", passlog]
+                cmd += ["-pass:v", str(passo), "-passlogfile:v", passlog]  # só o vídeo; no áudio o Windows quebra
         else:
             cmd += ["-crf", str(crf)]
     else:  # av1
