@@ -1,0 +1,30 @@
+# Instala a partir do endereco de producao, com a mesma linha que a pagina mostra, no PowerShell 5.1 e no 7.
+name: Teste no Windows (producao)
+on:
+  push:
+    branches: [teste-windows]
+    paths: ['.github/workflows/teste-windows-producao.yml']
+  workflow_dispatch:
+
+jobs:
+  producao:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Instalar com a linha da pagina
+        run: |
+          $env:COMPRESSOR_SEM_NAVEGADOR = '1'
+          $PSVersionTable.PSVersion.ToString()
+          $b='https://progdesign.ebacbusiness.com.br/compressor'; irm "$b/instalar.ps1" | iex
+      - name: Status do motor
+        run: |
+          $s = Invoke-RestMethod http://127.0.0.1:47821/v1/status
+          $s | ConvertTo-Json
+          if (-not $s.ffmpeg -or -not $s.ytdlp -or -not $s.vmaf -or $s.os -ne 'windows') { throw 'ferramentas faltando' }
