@@ -2,22 +2,23 @@
 """
 motor.py: motor local do "Compressor de vídeo" do Programs (EBAC28).
 
-Roda no Mac de quem usa e escuta só em 127.0.0.1. A página do Programs (no navegador)
-conversa com ele direto; o vídeo nunca sai do Mac e o servidor da EBAC não faz trabalho.
+Roda no computador de quem usa (Mac ou Windows) e escuta só em 127.0.0.1. A página do Programs
+(no navegador) conversa com ele direto; o vídeo nunca sai do computador e o servidor da EBAC não
+faz trabalho.
 
-  python3 motor.py                 # porta 47821, pasta ~/Movies/Compressor EBAC
+  python3 motor.py                 # porta 47821, pasta ~/Movies/Compressor EBAC (Windows: ~/Videos)
   python3 motor.py --porta 47821 --pasta "~/Movies/Compressor EBAC"
 
 API (JSON; erros como {"error": "<codigo>", "detail": "<texto>"}):
   GET    /                            a tela do Compressor (app.html), que funciona em qualquer navegador
   GET    /v1/status                   motor, ferramentas, pasta, se está ocupado
-  POST   /v1/pick {prompt}            abre a janela do macOS para escolher vídeos
+  POST   /v1/pick {prompt}            abre a janela do sistema (Mac ou Windows) para escolher vídeos
   PUT    /v1/upload?name=<arquivo>    recebe um vídeo arrastado para a página (corpo = arquivo)
   POST   /v1/jobs {...}               põe um vídeo ou link na fila
   GET    /v1/jobs                     fila, andamento e resultados
   POST   /v1/jobs/<id>/cancel         cancela
   DELETE /v1/jobs/<id>                tira da lista (se não estiver rodando)
-  POST   /v1/open {path, reveal}      abre o vídeo pronto, ou mostra no Finder
+  POST   /v1/open {path, reveal}      abre o vídeo pronto, ou mostra na pasta (Finder ou Explorador)
 
 Segurança: só aceita pedidos de páginas da EBAC (https://*.ebacbusiness.com.br) e de
 http://localhost (desenvolvimento), confere o Host (contra DNS rebinding) e só abre
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -56,6 +58,21 @@ CSP_TELA = (
 FORMATOS = {"mp4", "av1", "ambos"}
 QUALIDADES = {"alta", "web", "leve"}
 MAX_ALVOS = 6
+WINDOWS = os.name == "nt"
+PASTA_PADRAO = "~/Videos/Compressor EBAC" if WINDOWS else "~/Movies/Compressor EBAC"
+# Janela de escolher vídeos do Windows (PowerShell, sem instalar nada); devolve um caminho por linha.
+ESCOLHER_WINDOWS = r"""
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; Opacity = 0}
+$f.Show(); $f.Activate()
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = $env:COMPRESSOR_TITULO
+$d.Multiselect = $true
+$d.Filter = "Videos|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.wmv;*.flv;*.mts;*.m2ts;*.3gp;*.mxf|*.*|*.*"
+if ($d.ShowDialog($f) -eq 'OK') { $d.FileNames | ForEach-Object { Write-Output $_ } }
+$f.Close()
+"""
 
 
 def origem_ok(origem: str | None) -> bool:
@@ -80,7 +97,7 @@ class Motor:
     # ------------------------------------------------------------ estado
     def _carregar(self) -> list[dict]:
         try:
-            dados = json.loads(self.arquivo_estado.read_text())
+            dados = json.loads(self.arquivo_estado.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
         for t in dados:  # o que estava rodando quando o motor parou não terminou
@@ -91,7 +108,7 @@ class Motor:
     def _salvar(self):
         try:
             tmp = self.arquivo_estado.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.trabalhos, ensure_ascii=False))
+            tmp.write_text(json.dumps(self.trabalhos, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.arquivo_estado)
         except OSError:
             pass
@@ -278,6 +295,11 @@ class Motor:
 
     # ------------------------------------------------------------ macOS
     def escolher(self, prompt: str) -> list[dict]:
+        if WINDOWS:
+            r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", ESCOLHER_WINDOWS],
+                               capture_output=True, text=True, env={**os.environ, "COMPRESSOR_TITULO": prompt or "Videos"},
+                               **cv.SUBPROC)
+            return [self.descrever(Path(l.strip())) for l in r.stdout.splitlines() if l.strip()]
         script = [
             "on run argv",
             "tell current application to activate",
@@ -290,7 +312,7 @@ class Motor:
             "end run",
         ]
         cmd = ["osascript"] + sum((["-e", l] for l in script), []) + [prompt or "Vídeos"]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, **cv.SUBPROC)
         if r.returncode != 0:
             return []  # cancelou a janela
         return [self.descrever(Path(l)) for l in r.stdout.splitlines() if l.strip()]
@@ -309,12 +331,18 @@ class Motor:
         base = self.pasta.resolve()
         if base not in p.parents or not p.exists():
             raise ErroApi(403, "outside_folder", caminho)
+        if WINDOWS:
+            if mostrar:
+                subprocess.run(["explorer", f"/select,{p}"], **cv.SUBPROC)
+            else:
+                os.startfile(str(p))  # noqa: abre com o programa padrão do Windows
+            return
         subprocess.run(["open", "-R", str(p)] if mostrar else ["open", str(p)])
 
     def status(self) -> dict:
         vmaf = False
         if shutil.which("ffmpeg"):
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, **cv.SUBPROC)
             vmaf = "libvmaf" in r.stdout
         return {
             "app": "compressor-ebac",
@@ -324,6 +352,7 @@ class Motor:
             "vmaf": vmaf,
             "folder": str(self.pasta),
             "busy": self.atual is not None,
+            "os": "windows" if WINDOWS else "mac",
         }
 
 
@@ -448,7 +477,8 @@ def criar_handler(motor: Motor, porta: int):
             raise ErroApi(404, "not_found", "/".join(partes))
 
         def _receber(self, query: dict):
-            nome = Path(unquote((query.get("name") or [""])[0])).name
+            # só o nome (sem pastas), sem os caracteres que o Windows não aceita em nomes de arquivo
+            nome = re.sub(r'[<>:"|?*\x00-\x1f]', "_", Path(unquote((query.get("name") or [""])[0]).replace("\\", "/")).name).strip(" .")
             if not nome or Path(nome).suffix.lower() not in cv.EXTENSOES:
                 raise ErroApi(400, "not_video", nome)
             total = int(self.headers.get("Content-Length") or 0)
@@ -509,8 +539,15 @@ def criar_handler(motor: Motor, porta: int):
 def main():
     p = argparse.ArgumentParser(description="Motor local do Compressor de vídeo (EBAC28).")
     p.add_argument("--porta", type=int, default=PORTA_PADRAO)
-    p.add_argument("--pasta", default="~/Movies/Compressor EBAC")
+    p.add_argument("--pasta", default=PASTA_PADRAO)
     a = p.parse_args()
+    aqui = Path(__file__).resolve().parent
+    if sys.stdout is None:  # pythonw.exe (Windows, sem janela): o que o motor escreve vai para motor.log
+        sys.stdout = sys.stderr = open(aqui / "motor.log", "a", encoding="utf-8", buffering=1)
+    # instalação do Windows (instalar.ps1): ffmpeg, yt-dlp e deno ficam em bin/, ao lado do motor
+    bin_local = aqui / "bin"
+    if bin_local.is_dir():
+        os.environ["PATH"] = str(bin_local) + os.pathsep + os.environ.get("PATH", "")
     motor = Motor(Path(a.pasta).expanduser())
     servidor = ThreadingHTTPServer(("127.0.0.1", a.porta), criar_handler(motor, a.porta))
     servidor.daemon_threads = True

@@ -1,0 +1,94 @@
+# Testa o motor do Compressor e o instalador do Windows (engine/instalar.ps1) num Windows de verdade.
+name: Teste no Windows
+on:
+  push:
+    branches: [teste-windows]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell   # Windows PowerShell 5.1, o que vem em todo Windows 10 e 11
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Servir os arquivos do motor como o deploy serve
+        run: |
+          Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','engine' -WindowStyle Hidden
+          Start-Sleep 3
+          (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/motor.py).StatusCode
+
+      - name: Instalar (a mesma linha da pagina)
+        run: |
+          $env:COMPRESSOR_SEM_NAVEGADOR = '1'
+          $b='http://127.0.0.1:8765'; irm "$b/instalar.ps1" | iex
+          Get-ChildItem "$env:LOCALAPPDATA\CompressorEBAC", "$env:LOCALAPPDATA\CompressorEBAC\bin" | Select-Object Name, Length | Format-Table
+          if (-not (Test-Path ([Environment]::GetFolderPath('Startup') + '\Compressor EBAC.lnk'))) { throw 'sem atalho de inicializacao' }
+
+      - name: Status do motor
+        run: |
+          $s = Invoke-RestMethod http://127.0.0.1:47821/v1/status
+          $s | ConvertTo-Json
+          if (-not $s.ffmpeg -or -not $s.ytdlp -or -not $s.vmaf -or $s.os -ne 'windows') { throw 'ferramentas faltando' }
+          $h = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:47821/).Content
+          if ($h -notmatch 'Compressor') { throw 'a tela nao abriu' }
+
+      - name: Comprimir um arquivo com acento no nome (1 MB, com VMAF)
+        run: |
+          $ff = "$env:LOCALAPPDATA\CompressorEBAC\bin\ffmpeg.exe"
+          $v = Join-Path $env:TEMP "aula a$([char]0x00E7)$([char]0x00E3)o.mp4"
+          & $ff -v error -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440 -t 20 -c:v libx264 -crf 10 -c:a aac -shortest $v
+          $H = @{ Origin = 'http://127.0.0.1:47821' }
+          $corpo = @{ source = @{ kind = 'file'; path = $v }; targets_mb = @(1); format = 'mp4'; quality = 'web'; check_quality = $true; no_audio = $false } | ConvertTo-Json -Depth 5
+          $j = Invoke-RestMethod -Method Post -Headers $H -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) http://127.0.0.1:47821/v1/jobs
+          for ($i = 0; $i -lt 120; $i++) {
+            $t = (Invoke-RestMethod -Headers $H http://127.0.0.1:47821/v1/jobs).jobs | Where-Object id -eq $j.id
+            if (-not $t) { $t = (Invoke-RestMethod -Headers $H http://127.0.0.1:47821/v1/jobs) | Where-Object id -eq $j.id }
+            if ($t.state -in 'done', 'failed') { break }
+            Start-Sleep 3
+          }
+          $t | ConvertTo-Json -Depth 6
+          if ($t.state -ne 'done' -or -not $t.results[0].size -or $t.results[0].size -gt 1000000 -or -not $t.results[0].vmaf) { throw 'a compressao falhou' }
+          if (-not (Test-Path -LiteralPath $t.results[0].path)) { throw 'arquivo pronto nao existe' }
+
+      - name: Enviar um video pela pagina (upload) com acento no nome
+        run: |
+          $ff = "$env:LOCALAPPDATA\CompressorEBAC\bin\ffmpeg.exe"
+          $v = Join-Path $env:TEMP 'up.mp4'
+          & $ff -v error -f lavfi -i testsrc2=size=640x360:rate=25 -t 3 -c:v libx264 $v
+          $nome = [uri]::EscapeDataString("v$([char]0x00ED)deo: teste?.mp4")
+          $r = Invoke-RestMethod -Method Put -Headers @{ Origin = 'http://127.0.0.1:47821' } -InFile $v "http://127.0.0.1:47821/v1/upload?name=$nome"
+          $r | ConvertTo-Json -Depth 4
+          if (-not $r.file.width) { throw 'upload falhou' }
+
+      - name: Baixar e comprimir um link do YouTube
+        continue-on-error: true   # o YouTube costuma bloquear os IPs do GitHub; o resultado aparece no log
+        run: |
+          $H = @{ Origin = 'http://127.0.0.1:47821' }
+          $corpo = @{ source = @{ kind = 'link'; url = 'https://www.youtube.com/watch?v=OD7ys5chvyM' }; targets_mb = @(50); format = 'mp4'; quality = 'web'; check_quality = $true; no_audio = $false } | ConvertTo-Json -Depth 5
+          $j = Invoke-RestMethod -Method Post -Headers $H -ContentType 'application/json' -Body $corpo http://127.0.0.1:47821/v1/jobs
+          for ($i = 0; $i -lt 120; $i++) {
+            $todos = Invoke-RestMethod -Headers $H http://127.0.0.1:47821/v1/jobs
+            $t = @($todos.jobs) + @($todos) | Where-Object { $_.id -eq $j.id } | Select-Object -First 1
+            if ($t.state -in 'done', 'failed') { break }
+            Start-Sleep 3
+          }
+          $t | ConvertTo-Json -Depth 6
+          if ($t.state -ne 'done' -or -not $t.results[0].path) { throw 'o link falhou' }
+
+      - name: Instalar de novo (atualizar) e remover
+        run: |
+          $env:COMPRESSOR_SEM_NAVEGADOR = '1'
+          $b='http://127.0.0.1:8765'; irm "$b/instalar.ps1" | iex
+          (Invoke-RestMethod http://127.0.0.1:47821/v1/status).version
+          $remover=1; irm "$b/instalar.ps1" | iex
+          Start-Sleep 2
+          if (Test-Path "$env:LOCALAPPDATA\CompressorEBAC") { throw 'nao removeu' }
+          try { Invoke-RestMethod http://127.0.0.1:47821/v1/status; throw 'motor ainda ligado' } catch { 'motor desligado' }
+
+      - name: Log do motor
+        if: always()
+        run: Get-Content "$env:LOCALAPPDATA\CompressorEBAC\motor.log" -ErrorAction SilentlyContinue
