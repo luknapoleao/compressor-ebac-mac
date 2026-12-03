@@ -71,6 +71,7 @@ AO_PROGRESSO = None          # função(evento: dict)
 CONTEXTO: dict = {}          # alvo/codec em andamento, vai junto de cada evento
 _cancelar = threading.Event()
 _processo: subprocess.Popen | None = None
+ULTIMO_ERRO = ""             # últimas linhas do ffmpeg na última falha (vai no detalhe do erro)
 
 
 class Cancelado(Exception):
@@ -104,7 +105,7 @@ def _checar_cancelamento():
 def executar(cmd: list, etapa: str | None = None, duracao: float | None = None) -> tuple[bool, str]:
     """Roda um ffmpeg. Com etapa+duracao e AO_PROGRESSO definido, informa o progresso (0 a 1).
     Devolve (ok, stderr). O stderr vai para um arquivo temporário (nunca trava o pipe)."""
-    global _processo
+    global _processo, ULTIMO_ERRO
     _checar_cancelamento()
     acompanhar = bool(AO_PROGRESSO and etapa and duracao)
     if acompanhar:
@@ -129,7 +130,14 @@ def executar(cmd: list, etapa: str | None = None, duracao: float | None = None) 
         err.seek(0)
         saida = err.read() if AO_PROGRESSO else ""
     _checar_cancelamento()
+    if codigo != 0:
+        linhas = [l.strip() for l in saida.splitlines() if l.strip() and not l.startswith("Svt[")]
+        ULTIMO_ERRO = " | ".join(linhas[-3:])[-300:]
     return codigo == 0, saida
+
+
+def falha_ffmpeg() -> str:
+    return "o ffmpeg não conseguiu codificar este vídeo" + (f": {ULTIMO_ERRO}" if ULTIMO_ERRO else "")
 
 
 def rodar(cmd: list, etapa: str | None = None, duracao: float | None = None) -> bool:
@@ -440,14 +448,14 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                 if alvo:
                     plano = codificar_alvo(entrada, saida, codec, args, meta, alvo)
                     if plano is None:
-                        raise RuntimeError("o ffmpeg não conseguiu codificar este vídeo")
+                        raise RuntimeError(falha_ffmpeg())
                     res.update({"video_kbps": plano["video_kbps"], "testes": plano.get("testes", [])})
                 else:
                     crf = args.crf if args.crf is not None else CRF[codec][args.qualidade]
                     com_audio = meta["tem_audio"] and not args.sem_audio
                     if not rodar(montar_comando(entrada, saida, codec, args, com_audio, args.altura_max or 1080,
                                                 crf=crf, audio_kbps=args.audio_kbps), "codificar", meta["duracao"]):
-                        raise RuntimeError("o ffmpeg não conseguiu codificar este vídeo")
+                        raise RuntimeError(falha_ffmpeg())
             except RuntimeError as e:
                 print(f"  erro: {e}", flush=True)
                 res["erro"] = str(e)
