@@ -46,7 +46,7 @@ import threading
 import time
 from pathlib import Path
 
-VERSAO = "1.1.0"
+VERSAO = "1.2.0"
 MB = 1_000_000  # mesma conta do Finder e dos limites de upload
 
 EXTENSOES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mts", ".m2ts", ".3gp", ".mxf"}
@@ -57,6 +57,12 @@ CRF = {
     "av1":  {"alta": 28, "web": 34, "leve": 40},
 }
 
+# Saída dos programas sempre em UTF-8 (nomes com acento) e, no Windows, sem abrir uma janela de console
+# para cada ffmpeg quando o motor roda em segundo plano.
+SUBPROC: dict = {"encoding": "utf-8", "errors": "replace"}
+if os.name == "nt":
+    SUBPROC["creationflags"] = subprocess.CREATE_NO_WINDOW
+
 SVT_PRESET = {"veryslow": 3, "slower": 4, "slow": 5, "medium": 6, "fast": 8, "faster": 9}
 
 # ---------------------------------------------------------------- progresso e cancelamento
@@ -65,6 +71,7 @@ AO_PROGRESSO = None          # função(evento: dict)
 CONTEXTO: dict = {}          # alvo/codec em andamento, vai junto de cada evento
 _cancelar = threading.Event()
 _processo: subprocess.Popen | None = None
+ULTIMO_ERRO = ""             # últimas linhas do ffmpeg na última falha (vai no detalhe do erro)
 
 
 class Cancelado(Exception):
@@ -98,17 +105,17 @@ def _checar_cancelamento():
 def executar(cmd: list, etapa: str | None = None, duracao: float | None = None) -> tuple[bool, str]:
     """Roda um ffmpeg. Com etapa+duracao e AO_PROGRESSO definido, informa o progresso (0 a 1).
     Devolve (ok, stderr). O stderr vai para um arquivo temporário (nunca trava o pipe)."""
-    global _processo
+    global _processo, ULTIMO_ERRO
     _checar_cancelamento()
     acompanhar = bool(AO_PROGRESSO and etapa and duracao)
     if acompanhar:
         cmd = [x for x in cmd if x != "-stats"]
         cmd = cmd[:1] + ["-progress", "pipe:1", "-nostats"] + cmd[1:]
         _avisar(etapa, 0)
-    with tempfile.TemporaryFile(mode="w+") as err:
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err:
         _processo = subprocess.Popen(
             cmd, stdout=subprocess.PIPE if acompanhar else None, stderr=err if AO_PROGRESSO else None,
-            text=True, env={**os.environ, "SVT_LOG": "1"},
+            text=True, **SUBPROC, env={**os.environ, "SVT_LOG": "1"},
         )
         if acompanhar:
             for linha in _processo.stdout:
@@ -123,7 +130,14 @@ def executar(cmd: list, etapa: str | None = None, duracao: float | None = None) 
         err.seek(0)
         saida = err.read() if AO_PROGRESSO else ""
     _checar_cancelamento()
+    if codigo != 0:
+        linhas = [l.strip() for l in saida.splitlines() if l.strip() and not l.startswith("Svt[")]
+        ULTIMO_ERRO = " | ".join(linhas[-3:])[-300:]
     return codigo == 0, saida
+
+
+def falha_ffmpeg() -> str:
+    return "o ffmpeg não conseguiu codificar este vídeo" + (f": {ULTIMO_ERRO}" if ULTIMO_ERRO else "")
 
 
 def rodar(cmd: list, etapa: str | None = None, duracao: float | None = None) -> bool:
@@ -134,7 +148,7 @@ def rodar(cmd: list, etapa: str | None = None, duracao: float | None = None) -> 
 def checar_ffmpeg():
     for exe in ("ffmpeg", "ffprobe"):
         if not shutil.which(exe):
-            sys.exit(f"Erro: '{exe}' não encontrado. Instale com: brew install ffmpeg")
+            sys.exit(f"Erro: '{exe}' não encontrado. Instale o ffmpeg (no Mac: brew install ffmpeg).")
 
 
 def mb(n: float) -> str:
@@ -148,7 +162,7 @@ def eh_link(texto: str) -> bool:
 def info(caminho: Path) -> dict:
     r = subprocess.run(
         ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(caminho)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, **SUBPROC,
     )
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "ffprobe falhou")
@@ -177,7 +191,7 @@ def info(caminho: Path) -> dict:
 def dimensoes(caminho: Path) -> str:
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=width,height", "-of", "csv=p=0:s=x", str(caminho)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, **SUBPROC)
     return r.stdout.strip()
 
 
@@ -201,7 +215,7 @@ def baixar_link(url: str, pasta: Path, args) -> list[Path]:
     pelo yt-dlp, na melhor qualidade disponível. Devolve os arquivos baixados."""
     global _processo
     if not shutil.which("yt-dlp"):
-        raise RuntimeError("yt-dlp não encontrado. Instale com: brew install yt-dlp")
+        raise RuntimeError("yt-dlp não encontrado. Rode o instalador do Compressor de novo.")
     _checar_cancelamento()
     pasta.mkdir(parents=True, exist_ok=True)
     fd, nome_lista = tempfile.mkstemp(suffix=".txt")
@@ -216,12 +230,12 @@ def baixar_link(url: str, pasta: Path, args) -> list[Path]:
         "-o", str(pasta / "%(title).120B [%(id)s].%(ext)s"),
         "--restrict-filenames" if getattr(args, "nomes_simples", False) else "--no-restrict-filenames",
         "--yes-playlist" if getattr(args, "playlist", False) else "--no-playlist",
-        "--no-overwrites", "--continue", "--newline", "--progress",
+        "--no-overwrites", "--continue", "--newline", "--progress", "--encoding", "utf-8",
         "--print-to-file", "after_move:filepath", str(lista),
     ]
     print(f"\nBaixando: {url}", flush=True)
     _avisar("baixar", 0)
-    _processo = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    _processo = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **SUBPROC)
     ultimas = []
     for linha in _processo.stdout:
         ultimas = (ultimas + [linha.rstrip()])[-8:]
@@ -233,7 +247,7 @@ def baixar_link(url: str, pasta: Path, args) -> list[Path]:
     codigo = _processo.wait()
     _processo = None
     _checar_cancelamento()
-    arquivos = [Path(l) for l in lista.read_text().splitlines() if l.strip()] if lista.exists() else []
+    arquivos = [Path(l) for l in lista.read_text(encoding="utf-8").splitlines() if l.strip()] if lista.exists() else []
     lista.unlink(missing_ok=True)
     if codigo != 0 and not arquivos:
         erro = next((l for l in reversed(ultimas) if "ERROR" in l), "") or "falha no download"
@@ -274,7 +288,7 @@ def montar_comando(entrada: Path, saida: Path, codec: str, args, com_audio: bool
             cmd += ["-b:v", f"{video_kbps}k", "-maxrate", f"{int(video_kbps * 2)}k",
                     "-bufsize", f"{int(video_kbps * 4)}k", "-g", "300", "-x264-params", "aq-mode=3"]
             if passo:
-                cmd += ["-pass", str(passo), "-passlogfile", passlog]
+                cmd += ["-pass:v", str(passo), "-passlogfile:v", passlog]  # só o vídeo; no áudio o Windows quebra
         else:
             cmd += ["-crf", str(crf)]
     else:  # av1
@@ -308,7 +322,7 @@ def vmaf_arquivos(dist: Path, ref: Path, w: int, h: int, subsample: int = 10,
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "info", "-nostats", "-i", str(dist), "-i", str(ref),
            "-lavfi", filtro, "-f", "null", "-"]
     if AO_PROGRESSO is None:
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, **SUBPROC)
         saida = r.stderr
     else:
         _, saida = executar(cmd, etapa, duracao)
@@ -441,13 +455,13 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                     com_audio = meta["tem_audio"] and not args.sem_audio
                     if not rodar(montar_comando(entrada, saida, codec, args, com_audio, args.altura_max or 1080,
                                                 crf=crf, audio_kbps=args.audio_kbps), "codificar", meta["duracao"]):
-                        raise RuntimeError("o ffmpeg não conseguiu codificar este vídeo")
+                        raise RuntimeError(falha_ffmpeg())
                     if converter and saida.stat().st_size > alvo * MB:  # passou do tamanho: vai pelo tamanho
                         converter = False
                 if alvo and not converter:
                     plano = codificar_alvo(entrada, saida, codec, args, meta, alvo)
                     if plano is None:
-                        raise RuntimeError("o ffmpeg não conseguiu codificar este vídeo")
+                        raise RuntimeError(falha_ffmpeg())
                     res.update({"video_kbps": plano["video_kbps"], "testes": plano.get("testes", [])})
             except RuntimeError as e:
                 print(f"  erro: {e}", flush=True)
