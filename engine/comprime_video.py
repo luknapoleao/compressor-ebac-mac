@@ -471,6 +471,14 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                     ao_resultado(res)
                 continue
 
+            # mesmo codec, só a caixa errada (o YouTube costuma mandar H.264 dentro de MKV): se recomprimir não deixou
+            # o vídeo menor que o original, basta trocar a caixa para MP4, sem perda nenhuma e com o mesmo tamanho
+            if (not mesmo_formato and meta["codec"] == codec and saida.stat().st_size >= tam_orig
+                    and (not alvo or tam_orig <= alvo * MB) and not args.forcar):
+                print("    recomprimir não deixou menor; trocando só a caixa para MP4 (sem perda)", flush=True)
+                if remuxar(entrada, saida, meta["tem_audio"] and not args.sem_audio, meta["duracao"]):
+                    res["sem_perda"] = True
+
             tam_novo = saida.stat().st_size
             res.update({"tamanho": tam_novo, "dimensoes": dimensoes(saida), "segundos": round(time.time() - t0)})
             linha = (f"  ok, {codec.upper():4} {saida.name}: {mb(tam_novo)}  (-{(1 - tam_novo / tam_orig) * 100:.1f}%)"
@@ -483,7 +491,9 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                     linha += f"  | VMAF {vmaf:.1f} ({selo_vmaf(vmaf)})"
             print(linha, flush=True)
 
-            if tam_novo >= tam_orig and not args.forcar and not converter:
+            # maior que o original só é descartado quando o original já é um MP4 no formato pedido; vídeo de link
+            # (MKV em VP9 ou AV1, bem compacto) vira um MP4 maior com a mesma qualidade, e é esse MP4 que serve
+            if tam_novo >= tam_orig and not args.forcar and mesmo_formato:
                 print("    ficou maior que o original (o vídeo já estava bem comprimido); mantendo o original.")
                 saida.unlink()
                 res.update({"maior_que_original": True, "arquivo": None})
@@ -492,6 +502,19 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                 ao_resultado(res)
     CONTEXTO.clear()
     return resultados
+
+
+def remuxar(entrada: Path, saida: Path, com_audio: bool, duracao: float) -> bool:
+    """Põe o vídeo numa caixa MP4 sem recomprimir a imagem (o áudio vira AAC, que todo navegador toca)."""
+    tmp = saida.with_name(saida.stem + ".caixa.mp4")
+    cmd = ["ffmpeg", "-hide_banner", "-y", "-loglevel", "error", "-stats", "-i", str(entrada), "-map", "0:v:0"]
+    cmd += (["-map", "0:a:0?", "-c:a", "aac", "-b:a", "160k", "-ac", "2"] if com_audio else ["-an"])
+    cmd += ["-c:v", "copy", "-movflags", "+faststart", "-map_metadata", "-1", str(tmp)]
+    if not rodar(cmd, "codificar", duracao):
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(saida)
+    return True
 
 
 def selo_vmaf(v: float) -> str:

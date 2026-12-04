@@ -303,6 +303,7 @@ class Motor:
                     "vmaf": r.get("vmaf"),
                     "seconds": r.get("segundos"),
                     "larger": bool(r.get("maior_que_original")),
+                    "lossless": bool(r.get("sem_perda")),
                     "error": None if not erro else ("target_too_small" if "pouco demais" in erro else "encode_failed"),
                     "detail": erro,
                 })

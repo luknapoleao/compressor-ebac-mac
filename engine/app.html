@@ -174,7 +174,7 @@ const T = {
     sg_baixar: 'Baixando o vídeo', sg_analisar: 'Testando resoluções em trechos do vídeo', sg_passo1: 'Primeira passada: estudando o vídeo',
     sg_passo2: 'Segunda passada: gravando o arquivo', sg_codificar: 'Gravando o arquivo', sg_qualidade: 'Medindo a qualidade',
     colVersion: 'Versão', colSize: 'Tamanho', colRed: 'Redução', colRes: 'Resolução', colQual: 'Qualidade', colTime: 'Tempo',
-    less: '{v}% menor', vmafHelp: 'VMAF, de 0 a 100. A partir de 93 a diferença para o original quase não se nota; a partir de 95 é invisível.',
+    less: '{v}% menor', more: '{v}% maior, virou MP4', lossless: 'Só virou MP4, sem perda', vmafHelp: 'VMAF, de 0 a 100. A partir de 93 a diferença para o original quase não se nota; a partir de 95 é invisível.',
     g_excellent: 'excelente', g_great: 'ótima', g_good: 'boa', g_fair: 'aceitável', g_weak: 'fraca',
     larger: 'O original já cabe neste tamanho (ou ficaria maior comprimido). Use o próprio original.',
     open: 'Abrir', reveal: 'Mostrar na pasta', cancel: 'Cancelar',
@@ -217,7 +217,7 @@ const T = {
     sg_baixar: 'Downloading the video', sg_analisar: 'Testing resolutions on clips of the video', sg_passo1: 'First pass: studying the video',
     sg_passo2: 'Second pass: writing the file', sg_codificar: 'Writing the file', sg_qualidade: 'Measuring the quality',
     colVersion: 'Version', colSize: 'Size', colRed: 'Reduction', colRes: 'Resolution', colQual: 'Quality', colTime: 'Time',
-    less: '{v}% smaller', vmafHelp: 'VMAF, from 0 to 100. From 93 up the difference from the original is hard to notice; from 95 up it is invisible.',
+    less: '{v}% smaller', more: '{v}% bigger, now an MP4', lossless: 'Only turned into MP4, no loss', vmafHelp: 'VMAF, from 0 to 100. From 93 up the difference from the original is hard to notice; from 95 up it is invisible.',
     g_excellent: 'excellent', g_great: 'great', g_good: 'good', g_fair: 'fair', g_weak: 'weak',
     larger: 'The original already fits this size (or would come out bigger). Use the original itself.',
     open: 'Open', reveal: 'Show in folder', cancel: 'Cancel',
@@ -260,7 +260,7 @@ const T = {
     sg_baixar: 'Descargando el video', sg_analisar: 'Probando resoluciones en fragmentos del video', sg_passo1: 'Primera pasada: estudiando el video',
     sg_passo2: 'Segunda pasada: escribiendo el archivo', sg_codificar: 'Escribiendo el archivo', sg_qualidade: 'Midiendo la calidad',
     colVersion: 'Versión', colSize: 'Tamaño', colRed: 'Reducción', colRes: 'Resolución', colQual: 'Calidad', colTime: 'Tiempo',
-    less: '{v}% más pequeño', vmafHelp: 'VMAF, de 0 a 100. Desde 93 la diferencia con el original casi no se nota; desde 95 es invisible.',
+    less: '{v}% más pequeño', more: '{v}% más grande, ahora en MP4', lossless: 'Solo pasó a MP4, sin pérdida', vmafHelp: 'VMAF, de 0 a 100. Desde 93 la diferencia con el original casi no se nota; desde 95 es invisible.',
     g_excellent: 'excelente', g_great: 'muy buena', g_good: 'buena', g_fair: 'aceptable', g_weak: 'baja',
     larger: 'El original ya cabe en este tamaño (o saldría más grande). Usa el original.',
     open: 'Abrir', reveal: 'Mostrar en la carpeta', cancel: 'Cancelar',
@@ -505,8 +505,8 @@ function renderJobs() {
       const rows = j.results.map((r) => {
         const name = el('td', { class: 'v' }, versionName(j, r.target_mb, r.codec));
         if (r.error || r.larger) return el('tr', null, name, el('td', { colspan: '6', class: 'wrap ' + (r.error ? 'err' : 'meta') }, r.error ? errText(r.error) : t('larger')));
-        const red = r.original && r.size != null ? Math.max(0, Math.round((1 - r.size / r.original) * 1000) / 10) : null;
-        return el('tr', null, name, el('td', null, bytes(r.size)), el('td', null, red == null ? '-' : t('less', { v: num(red) })), el('td', null, r.dims || '-'),
+        const red = r.original && r.size != null ? Math.round((1 - r.size / r.original) * 1000) / 10 : null;
+        return el('tr', null, name, el('td', null, bytes(r.size)), el('td', null, r.lossless ? t('lossless') : red == null ? '-' : red < 0 ? t('more', { v: num(-red) }) : t('less', { v: num(red) })), el('td', null, r.dims || '-'),
           el('td', null, r.vmaf == null ? '-' : el('span', { class: 'chip ' + tone(r.vmaf) }, num(r.vmaf) + ', ' + t('g_' + grade(r.vmaf)))),
           el('td', null, r.seconds == null ? '-' : clock(r.seconds)),
           el('td', { class: 'right' }, el('button', { class: 'btn sm', onclick: (ev) => saveAs(r.path, ev.currentTarget) }, t('saveAs')), ' ',
