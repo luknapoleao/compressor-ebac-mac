@@ -64,6 +64,24 @@ jobs:
           $r | ConvertTo-Json -Depth 4
           if (-not $r.file.width) { throw 'upload falhou' }
 
+      - name: Janelas do Windows (escolher e salvar) sao scripts validos
+        run: |
+          $py = "$env:LOCALAPPDATA\CompressorEBAC\python\python.exe"
+          foreach ($nome in 'ESCOLHER_WINDOWS', 'SALVAR_WINDOWS') {
+            $codigo = & $py -c "import sys; sys.path.insert(0, r'$env:LOCALAPPDATA\CompressorEBAC'); import motor; print(motor.$nome)"
+            [ScriptBlock]::Create(($codigo -join "`n")) | Out-Null
+            "$nome ok"
+          }
+          $dl = (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path
+          "Downloads: $dl"
+          if (-not (Test-Path $dl)) { throw 'pasta Downloads nao encontrada' }
+
+      - name: Abrir a pasta e recusar arquivo de fora
+        run: |
+          $H = @{ Origin = 'http://127.0.0.1:47821' }
+          Invoke-RestMethod -Method Post -Headers $H -ContentType 'application/json' -Body '{"path":"","reveal":false}' http://127.0.0.1:47821/v1/open
+          try { Invoke-RestMethod -Method Post -Headers $H -ContentType 'application/json' -Body '{"path":"C:\\Windows\\win.ini"}' http://127.0.0.1:47821/v1/save; throw 'aceitou arquivo de fora' } catch { if ("$_" -match 'aceitou') { throw } ; 'recusou arquivo de fora' }
+
       - name: Baixar e comprimir um link do YouTube
         continue-on-error: true   # o YouTube costuma bloquear os IPs do GitHub; o resultado aparece no log
         run: |

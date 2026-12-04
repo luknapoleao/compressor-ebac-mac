@@ -18,7 +18,8 @@ API (JSON; erros como {"error": "<codigo>", "detail": "<texto>"}):
   GET    /v1/jobs                     fila, andamento e resultados
   POST   /v1/jobs/<id>/cancel         cancela
   DELETE /v1/jobs/<id>                tira da lista (se não estiver rodando)
-  POST   /v1/open {path, reveal}      abre o vídeo pronto, ou mostra na pasta (Finder ou Explorador)
+  POST   /v1/open {path, reveal}      abre o vídeo pronto (ou a pasta do compressor), ou mostra na pasta
+  POST   /v1/save {path, prompt}      "Salvar como": janela do sistema para escolher onde, e copia o vídeo
 
 Segurança: só aceita pedidos de páginas da EBAC (https://*.ebacbusiness.com.br) e de
 http://localhost (desenvolvimento), confere o Host (contra DNS rebinding) e só abre
@@ -71,6 +72,22 @@ $d.Title = $env:COMPRESSOR_TITULO
 $d.Multiselect = $true
 $d.Filter = "Videos|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.wmv;*.flv;*.mts;*.m2ts;*.3gp;*.mxf|*.*|*.*"
 if ($d.ShowDialog($f) -eq 'OK') { $d.FileNames | ForEach-Object { Write-Output $_ } }
+$f.Close()
+"""
+# Janela "Salvar como" do Windows; devolve o caminho escolhido (vazio se cancelou).
+SALVAR_WINDOWS = r"""
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; Opacity = 0}
+$f.Show(); $f.Activate()
+$d = New-Object System.Windows.Forms.SaveFileDialog
+$d.Title = $env:COMPRESSOR_TITULO
+$d.FileName = $env:COMPRESSOR_NOME
+$d.DefaultExt = $env:COMPRESSOR_EXT
+$d.Filter = "Video|*" + $env:COMPRESSOR_EXT
+$d.OverwritePrompt = $true
+$d.InitialDirectory = (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path
+if ($d.ShowDialog($f) -eq 'OK') { Write-Output $d.FileName }
 $f.Close()
 """
 
@@ -326,11 +343,57 @@ class Motor:
             d["not_video"] = True
         return d
 
-    def abrir(self, caminho: str, mostrar: bool):
-        p = Path(caminho).expanduser().resolve()
+    def _dentro(self, caminho: str) -> Path:
+        """Só arquivos (ou a própria pasta) do compressor."""
+        p = Path(caminho or self.pasta).expanduser().resolve()
         base = self.pasta.resolve()
-        if base not in p.parents or not p.exists():
+        if (p != base and base not in p.parents) or not p.exists():
             raise ErroApi(403, "outside_folder", caminho)
+        return p
+
+    def salvar(self, caminho: str, prompt: str) -> dict:
+        """Abre a janela "Salvar como" do sistema e copia o vídeo pronto para onde a pessoa escolher."""
+        p = self._dentro(caminho)
+        if not p.is_file():
+            raise ErroApi(400, "bad_request", caminho)
+        if WINDOWS:
+            r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", SALVAR_WINDOWS],
+                               capture_output=True, text=True, **cv.SUBPROC,
+                               env={**os.environ, "COMPRESSOR_TITULO": prompt or "Salvar", "COMPRESSOR_NOME": p.name,
+                                    "COMPRESSOR_EXT": p.suffix})
+            escolhido = r.stdout.strip().splitlines()[-1].strip() if r.stdout.strip() else ""
+        else:
+            script = [
+                "on run argv",
+                "tell current application to activate",
+                "set f to choose file name with prompt (item 1 of argv) default name (item 2 of argv) "
+                "default location (path to downloads folder)",
+                "return POSIX path of f",
+                "end run",
+            ]
+            cmd = ["osascript"] + sum((["-e", l] for l in script), []) + [prompt or "Salvar", p.name]
+            r = subprocess.run(cmd, capture_output=True, text=True, **cv.SUBPROC)
+            escolhido = r.stdout.strip() if r.returncode == 0 else ""
+        if not escolhido:
+            return {"saved": None}  # cancelou a janela
+        destino = Path(escolhido)
+        if not destino.suffix:
+            destino = destino.with_suffix(p.suffix)
+        if destino.resolve() == p:
+            return {"saved": str(p)}
+        parcial = destino.with_name(destino.name + ".parcial")
+        try:
+            if shutil.disk_usage(destino.parent).free < p.stat().st_size + 10 * cv.MB:
+                raise ErroApi(507, "no_space", str(destino.parent))
+            shutil.copyfile(p, parcial)
+            parcial.replace(destino)
+        except OSError as e:
+            parcial.unlink(missing_ok=True)
+            raise ErroApi(500, "save_failed", str(e)[:300])
+        return {"saved": str(destino)}
+
+    def abrir(self, caminho: str, mostrar: bool):
+        p = self._dentro(caminho)
         if WINDOWS:
             if mostrar:
                 subprocess.run(["explorer", f"/select,{p}"], **cv.SUBPROC)
@@ -472,6 +535,9 @@ def criar_handler(motor: Motor, porta: int):
                 corpo = self._ler_json()
                 motor.abrir(str(corpo.get("path", "")), bool(corpo.get("reveal")))
                 return self._json(200, {"ok": True})
+            if metodo == "POST" and partes == ["save"]:
+                corpo = self._ler_json()
+                return self._json(200, motor.salvar(str(corpo.get("path", "")), str(corpo.get("prompt", ""))[:200]))
             if metodo == "PUT" and partes == ["upload"]:
                 return self._receber(query)
             raise ErroApi(404, "not_found", "/".join(partes))

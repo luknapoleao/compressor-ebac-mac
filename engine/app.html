@@ -96,7 +96,7 @@ td.wrap { white-space: normal; }
     <p data-t="description"></p>
   </div>
 
-  <div class="card" id="engine"><span class="chip c-ok" id="engineChip"></span><p class="meta" id="engineFolder"></p><p class="err" id="engineWarn" hidden></p></div>
+  <div class="card" id="engine"><span class="chip c-ok" id="engineChip"></span><div class="row" style="align-items:center"><p class="meta" id="engineFolder"></p><button class="btn-o sm" id="engineOpen" type="button" data-t="openFolder" hidden></button></div><p class="err" id="engineWarn" hidden></p></div>
 
   <section class="card">
     <div><h2 data-t="srcTitle"></h2><p class="meta" data-t="srcHint"></p></div>
@@ -178,6 +178,8 @@ const T = {
     g_excellent: 'excelente', g_great: 'ótima', g_good: 'boa', g_fair: 'aceitável', g_weak: 'fraca',
     larger: 'O original já cabe neste tamanho (ou ficaria maior comprimido). Use o próprio original.',
     open: 'Abrir', reveal: 'Mostrar na pasta', cancel: 'Cancelar',
+    saveAs: 'Salvar como...', saving: 'Salvando...', savePrompt: 'Onde salvar o vídeo comprimido?', saved: 'Salvo em {p}', openFolder: 'Abrir pasta',
+    e_save_failed: 'Não foi possível salvar o vídeo nesse lugar. Escolha outra pasta.',
     privacy: 'Os vídeos não saem do seu computador: esta tela é servida pelo motor instalado nele.',
     e_bad_link: 'Este link não é válido.', e_bad_request: 'O motor não entendeu o pedido. Recarregue e tente de novo.', e_busy: 'Este vídeo ainda está sendo comprimido.',
     e_download_failed: 'Não foi possível baixar o vídeo do link. Confira se ele é público.', e_encode_failed: 'O ffmpeg não conseguiu comprimir este vídeo.',
@@ -219,6 +221,8 @@ const T = {
     g_excellent: 'excellent', g_great: 'great', g_good: 'good', g_fair: 'fair', g_weak: 'weak',
     larger: 'The original already fits this size (or would come out bigger). Use the original itself.',
     open: 'Open', reveal: 'Show in folder', cancel: 'Cancel',
+    saveAs: 'Save as...', saving: 'Saving...', savePrompt: 'Where should the compressed video go?', saved: 'Saved to {p}', openFolder: 'Open folder',
+    e_save_failed: 'The video could not be saved there. Pick another folder.',
     privacy: 'Videos never leave your computer: this screen is served by the engine installed on it.',
     e_bad_link: 'This link is not valid.', e_bad_request: 'The engine did not understand the request. Reload and try again.', e_busy: 'This video is still being compressed.',
     e_download_failed: 'The video could not be downloaded from the link. Check that it is public.', e_encode_failed: 'ffmpeg could not compress this video.',
@@ -260,6 +264,8 @@ const T = {
     g_excellent: 'excelente', g_great: 'muy buena', g_good: 'buena', g_fair: 'aceptable', g_weak: 'baja',
     larger: 'El original ya cabe en este tamaño (o saldría más grande). Usa el original.',
     open: 'Abrir', reveal: 'Mostrar en la carpeta', cancel: 'Cancelar',
+    saveAs: 'Guardar como...', saving: 'Guardando...', savePrompt: '¿Dónde guardar el video comprimido?', saved: 'Guardado en {p}', openFolder: 'Abrir carpeta',
+    e_save_failed: 'No se pudo guardar el video en ese lugar. Elige otra carpeta.',
     privacy: 'Los videos no salen de tu computadora: esta pantalla la sirve el motor instalado en ella.',
     e_bad_link: 'Este enlace no es válido.', e_bad_request: 'El motor no entendió la solicitud. Recarga e inténtalo de nuevo.', e_busy: 'Este video todavía se está comprimiendo.',
     e_download_failed: 'No se pudo descargar el video del enlace. Revisa que sea público.', e_encode_failed: 'ffmpeg no pudo comprimir este video.',
@@ -304,7 +310,7 @@ function el(tag, attrs, ...kids) {
   for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
   return e;
 }
-function toast(msg) { const b = $('toast'); b.textContent = msg; b.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => b.classList.remove('show'), 3000); }
+function toast(msg, ms) { const b = $('toast'); b.textContent = msg; b.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => b.classList.remove('show'), ms || 3000); }
 const errText = (code) => t('e_' + code) === 'e_' + code ? t('e_internal') : t('e_' + code);
 
 async function api(path, opts) {
@@ -359,9 +365,10 @@ async function refresh() {
 }
 function renderEngine() {
   const s = st.status, chip = $('engineChip'), warn = $('engineWarn');
-  if (!s) { chip.className = 'chip c-far'; chip.textContent = t('offline'); $('engineFolder').textContent = ''; warn.hidden = true; return; }
+  if (!s) { chip.className = 'chip c-far'; chip.textContent = t('offline'); $('engineFolder').textContent = ''; $('engineOpen').hidden = true; warn.hidden = true; return; }
   chip.className = 'chip c-ok'; chip.textContent = t('ready', { v: s.version }) + (s.busy ? ' · ' + t('busy') : '');
   $('engineFolder').textContent = t('folder', { f: s.folder });
+  $('engineOpen').hidden = false;
   const w = [!s.ffmpeg && t('noFfmpeg'), s.ffmpeg && !s.vmaf && t('noVmaf'), !s.ytdlp && t('noYtdlp')].filter(Boolean);
   warn.hidden = !w.length; warn.textContent = w.join(' ');
 }
@@ -461,6 +468,15 @@ async function start() {
 function versionName(j, target, codec) {
   return [target ? num(target) + ' MB' : t({ alta: 'lvAlta', web: 'lvWeb', leve: 'lvLeve' }[j.quality]), codec ? (codec === 'h264' ? 'H.264' : 'AV1') : null].filter(Boolean).join(' · ');
 }
+// "Salvar como": a janela do próprio computador escolhe pasta e nome, e o motor copia o vídeo para lá
+async function saveAs(path, btn) {
+  btn.disabled = true; btn.textContent = t('saving');
+  try {
+    const r = await api('save', { method: 'POST', body: JSON.stringify({ path, prompt: t('savePrompt') }) });
+    if (r.saved) toast(t('saved', { p: r.saved }), 6000);
+  } catch (e) { toast(errText(e.code)); }
+  btn.disabled = false; btn.textContent = t('saveAs');
+}
 async function act(path, opts) { try { await api(path, opts); refresh(); } catch (e) { toast(errText(e.code)); } }
 function renderJobs() {
   const box = $('jobs'); box.replaceChildren();
@@ -493,7 +509,8 @@ function renderJobs() {
         return el('tr', null, name, el('td', null, bytes(r.size)), el('td', null, red == null ? '-' : t('less', { v: num(red) })), el('td', null, r.dims || '-'),
           el('td', null, r.vmaf == null ? '-' : el('span', { class: 'chip ' + tone(r.vmaf) }, num(r.vmaf) + ', ' + t('g_' + grade(r.vmaf)))),
           el('td', null, r.seconds == null ? '-' : clock(r.seconds)),
-          el('td', { class: 'right' }, el('button', { class: 'btn-o sm', onclick: () => act('open', { method: 'POST', body: JSON.stringify({ path: r.path, reveal: false }) }) }, t('open')), ' ',
+          el('td', { class: 'right' }, el('button', { class: 'btn sm', onclick: (ev) => saveAs(r.path, ev.currentTarget) }, t('saveAs')), ' ',
+            el('button', { class: 'btn-o sm', onclick: () => act('open', { method: 'POST', body: JSON.stringify({ path: r.path, reveal: false }) }) }, t('open')), ' ',
             el('button', { class: 'btn-o sm', onclick: () => act('open', { method: 'POST', body: JSON.stringify({ path: r.path, reveal: true }) }) }, t('reveal'))));
       });
       card.append(el('div', { class: 'scroll' }, el('table', null,
@@ -523,6 +540,7 @@ $('modeTarget').addEventListener('click', () => { st.mode = 'target'; renderSett
 $('modeQuality').addEventListener('click', () => { st.mode = 'quality'; renderSettings(); });
 ['custom', 'format', 'noAudio', 'level', 'vmaf'].forEach((id) => $(id).addEventListener('input', renderSettings));
 $('start').addEventListener('click', start);
+$('engineOpen').addEventListener('click', () => act('open', { method: 'POST', body: JSON.stringify({ path: '', reveal: false }) }));
 applyTexts();
 refresh();
 </script>
