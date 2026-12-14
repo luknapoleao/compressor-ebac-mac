@@ -105,8 +105,16 @@ for ($i = 0; $i -lt 40; $i++) {
   foreach ($w in $sh.Windows()) {
     try { $p = $w.Document.Folder.Self.Path } catch { continue }
     if ($p -ne $pasta) { continue }
-    if ($nome) { $item = $w.Document.Folder.ParseName($nome); if ($item) { $w.Document.SelectItem($item, 29) } }
     [CompressorFrente]::Trazer([IntPtr]$w.HWND)
+    # a lista da pasta demora um pouco para carregar e desfaz uma seleção feita cedo demais
+    for ($k = 0; $nome -and $k -lt 12; $k++) {
+      try {
+        $item = $w.Document.Folder.ParseName($nome)
+        if ($item) { $w.Document.SelectItem($item, 29) }
+        Start-Sleep -Milliseconds 250
+        if (@($w.Document.SelectedItems()).Count -gt 0) { break }
+      } catch { Start-Sleep -Milliseconds 250 }
+    }
     exit 0
   }
 }

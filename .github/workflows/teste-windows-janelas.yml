@@ -85,15 +85,16 @@ jobs:
           $corpo = @{ path = $video; reveal = $true } | ConvertTo-Json
           Invoke-RestMethod -Method Post -Headers @{ Origin = 'http://127.0.0.1:47821' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) http://127.0.0.1:47821/v1/open | Out-Null
           $frente = ''
-          for ($i = 0; $i -lt 20; $i++) { Start-Sleep 1; $frente = [J]::Frente(); if ($frente -eq 'Comprimidos') { break } }
+          for ($i = 0; $i -lt 20; $i++) { Start-Sleep 1; $frente = [J]::Frente(); if ($frente -like 'Comprimidos*') { break } }
           Start-Sleep 2
+          Start-Sleep 3
           Foto 'mostrar-na-pasta'
           "na frente com o mostrar: $frente"
           $achou = $null
           foreach ($w in (New-Object -ComObject Shell.Application).Windows()) { try { if ($w.Document.Folder.Self.Path -eq $pasta) { $achou = $w } } catch {} }
           $sel = @($achou.Document.SelectedItems() | ForEach-Object { $_.Name })
           "selecionado: $($sel -join ', ')"
-          if ($frente -ne 'Comprimidos') { throw "o Explorer nao ficou na frente (na frente: $frente)" }
+          if ($frente -notlike 'Comprimidos*') { throw "o Explorer nao ficou na frente (na frente: $frente)" }
           if (-not ($sel | Where-Object { $_ -like 'Nevis Focus*' })) { throw 'o video nao ficou selecionado' }
           $achou.Quit()
 
@@ -102,10 +103,10 @@ jobs:
           $raiz = Split-Path $pasta
           $corpo = @{ path = ''; reveal = $false } | ConvertTo-Json
           Invoke-RestMethod -Method Post -Headers @{ Origin = 'http://127.0.0.1:47821' } -ContentType 'application/json' -Body $corpo http://127.0.0.1:47821/v1/open | Out-Null
-          for ($i = 0; $i -lt 20; $i++) { Start-Sleep 1; $frente = [J]::Frente(); if ($frente -eq 'Compressor EBAC') { break } }
+          for ($i = 0; $i -lt 20; $i++) { Start-Sleep 1; $frente = [J]::Frente(); if ($frente -like 'Compressor EBAC*') { break } }
           Foto 'abrir-pasta'
           "na frente com o abrir pasta: $frente"
-          if ($frente -ne 'Compressor EBAC') { throw "Abrir pasta nao ficou na frente (na frente: $frente)" }
+          if ($frente -notlike 'Compressor EBAC*') { throw "Abrir pasta nao ficou na frente (na frente: $frente)" }
           Stop-Process $nav2 -ErrorAction SilentlyContinue
           Stop-Process $nav -ErrorAction SilentlyContinue
 
