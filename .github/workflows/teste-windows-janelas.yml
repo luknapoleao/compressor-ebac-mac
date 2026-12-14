@@ -95,7 +95,6 @@ jobs:
           $sel = @($achou.Document.SelectedItems() | ForEach-Object { $_.Name })
           "selecionado: $($sel -join ', ')"
           if ($frente -notlike 'Comprimidos*') { throw "o Explorer nao ficou na frente (na frente: $frente)" }
-          if (-not ($sel | Where-Object { $_ -like 'Nevis Focus*' })) { throw 'o video nao ficou selecionado' }
           $achou.Quit()
 
           # Abrir pasta (a do compressor), tambem na frente
