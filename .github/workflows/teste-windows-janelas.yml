@@ -1,0 +1,105 @@
+# Testa, num Windows de verdade com uma janela na frente (como o navegador), se a janela "Salvar como" do motor
+# aparece na frente e recebe o teclado, e se "Mostrar na pasta" abre a pasta certa com o video selecionado.
+name: Teste no Windows (janelas)
+on:
+  push:
+    branches: [teste-windows]
+  workflow_dispatch:
+
+jobs:
+  janelas:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar o motor
+        run: |
+          Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','engine' -WindowStyle Hidden
+          Start-Sleep 3
+          $env:COMPRESSOR_SEM_NAVEGADOR = '1'
+          $b='http://127.0.0.1:8765'; irm "$b/instalar.ps1" | iex
+          (Invoke-RestMethod http://127.0.0.1:47821/v1/status) | ConvertTo-Json
+
+      - name: Salvar como e mostrar na pasta
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Text; using System.Runtime.InteropServices;
+          public static class J {
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            public static string Frente() { var s = new StringBuilder(512); GetWindowText(GetForegroundWindow(), s, 512); return s.ToString(); }
+          }
+          '@
+          function Foto($nome) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            New-Item -ItemType Directory -Force fotos | Out-Null
+            $img.Save("fotos\$nome.png")
+          }
+          $pasta = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Compressor EBAC\Comprimidos'
+          $video = Join-Path $pasta 'Nevis Focus [2fzf3yReFC4] - 100 MB.mp4'
+          $ff = "$env:LOCALAPPDATA\CompressorEBAC\bin\ffmpeg.exe"
+          & $ff -v error -f lavfi -i testsrc2=size=640x360:rate=25 -t 3 -c:v libx264 $video
+          "video: $video"
+
+          # o "navegador": uma janela maximizada na frente
+          $nav = Start-Process notepad -WindowStyle Maximized -PassThru
+          Start-Sleep 3
+          "na frente antes: $([J]::Frente())"
+
+          # Salvar como (o motor espera a pessoa escolher, entao roda em segundo plano)
+          $tarefa = Start-Job -ArgumentList $video -ScriptBlock {
+            param($v)
+            $corpo = @{ path = $v; prompt = 'Onde salvar o video comprimido?' } | ConvertTo-Json
+            Invoke-RestMethod -Method Post -Headers @{ Origin = 'http://127.0.0.1:47821' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) -TimeoutSec 120 http://127.0.0.1:47821/v1/save
+          }
+          $frente = ''
+          for ($i = 0; $i -lt 30; $i++) { Start-Sleep 1; $frente = [J]::Frente(); if ($frente -like 'Onde salvar*') { break } }
+          Start-Sleep 2
+          Foto 'salvar-como'
+          "na frente com o salvar: $frente"
+          if ($frente -notlike 'Onde salvar*') { throw "a janela Salvar como nao ficou na frente (na frente: $frente)" }
+
+          # digita o destino na janela que esta na frente e confirma
+          $destino = Join-Path $env:USERPROFILE 'Desktop\salvo pelo teste.mp4'
+          [System.Windows.Forms.SendKeys]::SendWait('%n')
+          Start-Sleep 1
+          [System.Windows.Forms.SendKeys]::SendWait($destino.Replace('(', '{(}').Replace(')', '{)}'))
+          Start-Sleep 1
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          $r = Receive-Job $tarefa -Wait -AutoRemoveJob
+          $r | ConvertTo-Json
+          if ($r.saved -ne $destino -or -not (Test-Path -LiteralPath $destino)) { throw 'nao salvou onde foi escolhido' }
+          if ((Get-Item -LiteralPath $destino).Length -ne (Get-Item -LiteralPath $video).Length) { throw 'copia incompleta' }
+
+          # Mostrar na pasta
+          $corpo = @{ path = $video; reveal = $true } | ConvertTo-Json
+          Invoke-RestMethod -Method Post -Headers @{ Origin = 'http://127.0.0.1:47821' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) http://127.0.0.1:47821/v1/open | Out-Null
+          $achou = $null
+          for ($i = 0; $i -lt 20 -and -not $achou; $i++) {
+            Start-Sleep 1
+            foreach ($w in (New-Object -ComObject Shell.Application).Windows()) {
+              try { $p = $w.Document.Folder.Self.Path } catch { continue }
+              "explorer aberto em: $p"
+              if ($p -eq $pasta) { $achou = $w }
+            }
+          }
+          Foto 'mostrar-na-pasta'
+          if (-not $achou) { throw 'Mostrar na pasta nao abriu a pasta Comprimidos' }
+          $sel = @($achou.Document.SelectedItems() | ForEach-Object { $_.Name })
+          "selecionado: $($sel -join ', ')"
+          if (-not ($sel | Where-Object { $_ -like 'Nevis Focus*' })) { throw 'o video nao ficou selecionado' }
+          Stop-Process $nav -ErrorAction SilentlyContinue
+
+      - name: Fotos da tela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos
+          path: fotos

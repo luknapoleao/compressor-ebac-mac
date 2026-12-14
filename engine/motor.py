@@ -20,6 +20,7 @@ API (JSON; erros como {"error": "<codigo>", "detail": "<texto>"}):
   DELETE /v1/jobs/<id>                tira da lista (se não estiver rodando)
   POST   /v1/open {path, reveal}      abre o vídeo pronto (ou a pasta do compressor), ou mostra na pasta
   POST   /v1/save {path, prompt}      "Salvar como": janela do sistema para escolher onde, e copia o vídeo
+  POST   /v1/file {path}              o vídeo pronto, em bytes (o navegador salva onde a pessoa escolher)
 
 Segurança: só aceita pedidos de páginas da EBAC (https://*.ebacbusiness.com.br) e de
 http://localhost (desenvolvimento), confere o Host (contra DNS rebinding) e só abre
@@ -61,12 +62,39 @@ QUALIDADES = {"alta", "web", "leve"}
 MAX_ALVOS = 6
 WINDOWS = os.name == "nt"
 PASTA_PADRAO = "~/Videos/Compressor EBAC" if WINDOWS else "~/Movies/Compressor EBAC"
+# Traz a janela do PowerShell para a frente do navegador. Sem isso o Windows abre a janela de escolher ou de
+# salvar atrás do navegador (o motor roda em segundo plano e o Windows não deixa ele tomar o foco), e a tela
+# fica esperando sem a pessoa ver nada.
+FRENTE_WINDOWS = r"""
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class CompressorFrente {
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  public static void Trazer(IntPtr h) {
+    uint eu = GetCurrentThreadId();
+    uint outro = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+    bool junto = outro != 0 && outro != eu && AttachThreadInput(eu, outro, true);
+    if (!SetForegroundWindow(h)) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); }
+    BringWindowToTop(h);
+    if (junto) AttachThreadInput(eu, outro, false);
+  }
+}
+'@
+$f = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; Opacity = 0; StartPosition = 'CenterScreen'; Width = 1; Height = 1}
+$f.Show(); [CompressorFrente]::Trazer($f.Handle); $f.Activate()
+"""
 # Janela de escolher vídeos do Windows (PowerShell, sem instalar nada); devolve um caminho por linha.
 ESCOLHER_WINDOWS = r"""
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Windows.Forms
-$f = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; Opacity = 0}
-$f.Show(); $f.Activate()
+""" + FRENTE_WINDOWS + r"""
 $d = New-Object System.Windows.Forms.OpenFileDialog
 $d.Title = $env:COMPRESSOR_TITULO
 $d.Multiselect = $true
@@ -77,9 +105,7 @@ $f.Close()
 # Janela "Salvar como" do Windows; devolve o caminho escolhido (vazio se cancelou).
 SALVAR_WINDOWS = r"""
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Windows.Forms
-$f = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; Opacity = 0}
-$f.Show(); $f.Activate()
+""" + FRENTE_WINDOWS + r"""
 $d = New-Object System.Windows.Forms.SaveFileDialog
 $d.Title = $env:COMPRESSOR_TITULO
 $d.FileName = $env:COMPRESSOR_NOME
@@ -303,6 +329,7 @@ class Motor:
                     "vmaf": r.get("vmaf"),
                     "seconds": r.get("segundos"),
                     "larger": bool(r.get("maior_que_original")),
+                    "lossless": bool(r.get("sem_perda")),
                     "error": None if not erro else ("target_too_small" if "pouco demais" in erro else "encode_failed"),
                     "detail": erro,
                 })
@@ -396,7 +423,9 @@ class Motor:
         p = self._dentro(caminho)
         if WINDOWS:
             if mostrar:
-                subprocess.run(["explorer", f"/select,{p}"], **cv.SUBPROC)
+                # A linha vai como texto: numa lista o Python põe aspas em "/select,C:\\...", e com espaço no
+                # caminho ("Compressor EBAC") o Explorer não entende e abre a pasta Documentos.
+                subprocess.run(f'explorer /select,"{p}"', **cv.SUBPROC)
             else:
                 os.startfile(str(p))  # noqa: abre com o programa padrão do Windows
             return
@@ -538,9 +567,27 @@ def criar_handler(motor: Motor, porta: int):
             if metodo == "POST" and partes == ["save"]:
                 corpo = self._ler_json()
                 return self._json(200, motor.salvar(str(corpo.get("path", "")), str(corpo.get("prompt", ""))[:200]))
+            if metodo == "POST" and partes == ["file"]:
+                return self._enviar_arquivo(motor._dentro(str(self._ler_json().get("path", ""))))
             if metodo == "PUT" and partes == ["upload"]:
                 return self._receber(query)
             raise ErroApi(404, "not_found", "/".join(partes))
+
+        def _enviar_arquivo(self, p: Path):
+            """Manda um vídeo pronto para o navegador, que grava onde a pessoa escolheu (Salvar como)."""
+            if not p.is_file():
+                raise ErroApi(400, "bad_request", str(p))
+            self.send_response(200)
+            self._cors()
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(p.stat().st_size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                with open(p, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 8 * 1024 * 1024)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True  # a pessoa cancelou no navegador
 
         def _receber(self, query: dict):
             # só o nome (sem pastas), sem os caracteres que o Windows não aceita em nomes de arquivo

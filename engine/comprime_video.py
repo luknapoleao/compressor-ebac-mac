@@ -436,7 +436,11 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
 
             t0 = time.time()
             res = {"alvo_mb": alvo, "codec": codec, "arquivo": str(saida), "original": tam_orig}
-            if alvo and alvo * MB >= tam_orig and not args.forcar:
+            cabe = bool(alvo and alvo * MB >= tam_orig and not args.forcar)
+            # já é um MP4 no formato pedido? (um MKV em AV1 baixado do YouTube não é: precisa virar MP4)
+            mesmo_formato = entrada.suffix.lower() == ".mp4" and meta["codec"] == codec
+            converter = cabe and not mesmo_formato
+            if cabe and mesmo_formato:
                 # o original já cabe no tamanho pedido: comprimir só gastaria tempo e perderia qualidade
                 print(f"  {alvo:g} MB: o original ({mb(tam_orig)}) já cabe; mantendo o original.", flush=True)
                 res.update({"maior_que_original": True, "arquivo": None})
@@ -445,17 +449,20 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                     ao_resultado(res)
                 continue
             try:
-                if alvo:
-                    plano = codificar_alvo(entrada, saida, codec, args, meta, alvo)
-                    if plano is None:
-                        raise RuntimeError(falha_ffmpeg())
-                    res.update({"video_kbps": plano["video_kbps"], "testes": plano.get("testes", [])})
-                else:
+                # sem tamanho, ou já cabe mas em outro formato: codifica pela qualidade (sem inflar até o tamanho)
+                if not alvo or converter:
                     crf = args.crf if args.crf is not None else CRF[codec][args.qualidade]
                     com_audio = meta["tem_audio"] and not args.sem_audio
                     if not rodar(montar_comando(entrada, saida, codec, args, com_audio, args.altura_max or 1080,
                                                 crf=crf, audio_kbps=args.audio_kbps), "codificar", meta["duracao"]):
                         raise RuntimeError(falha_ffmpeg())
+                    if converter and saida.stat().st_size > alvo * MB:  # passou do tamanho: vai pelo tamanho
+                        converter = False
+                if alvo and not converter:
+                    plano = codificar_alvo(entrada, saida, codec, args, meta, alvo)
+                    if plano is None:
+                        raise RuntimeError(falha_ffmpeg())
+                    res.update({"video_kbps": plano["video_kbps"], "testes": plano.get("testes", [])})
             except RuntimeError as e:
                 print(f"  erro: {e}", flush=True)
                 res["erro"] = str(e)
@@ -463,6 +470,14 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                 if ao_resultado:
                     ao_resultado(res)
                 continue
+
+            # mesmo codec, só a caixa errada (o YouTube costuma mandar H.264 dentro de MKV): se recomprimir não deixou
+            # o vídeo menor que o original, basta trocar a caixa para MP4, sem perda nenhuma e com o mesmo tamanho
+            if (not mesmo_formato and meta["codec"] == codec and saida.stat().st_size >= tam_orig
+                    and (not alvo or tam_orig <= alvo * MB) and not args.forcar):
+                print("    recomprimir não deixou menor; trocando só a caixa para MP4 (sem perda)", flush=True)
+                if remuxar(entrada, saida, meta["tem_audio"] and not args.sem_audio, meta["duracao"]):
+                    res["sem_perda"] = True
 
             tam_novo = saida.stat().st_size
             res.update({"tamanho": tam_novo, "dimensoes": dimensoes(saida), "segundos": round(time.time() - t0)})
@@ -476,7 +491,9 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                     linha += f"  | VMAF {vmaf:.1f} ({selo_vmaf(vmaf)})"
             print(linha, flush=True)
 
-            if tam_novo >= tam_orig and not args.forcar:
+            # maior que o original só é descartado quando o original já é um MP4 no formato pedido; vídeo de link
+            # (MKV em VP9 ou AV1, bem compacto) vira um MP4 maior com a mesma qualidade, e é esse MP4 que serve
+            if tam_novo >= tam_orig and not args.forcar and mesmo_formato:
                 print("    ficou maior que o original (o vídeo já estava bem comprimido); mantendo o original.")
                 saida.unlink()
                 res.update({"maior_que_original": True, "arquivo": None})
@@ -485,6 +502,19 @@ def processar(entrada: Path, pasta_saida: Path, args, ao_resultado=None) -> list
                 ao_resultado(res)
     CONTEXTO.clear()
     return resultados
+
+
+def remuxar(entrada: Path, saida: Path, com_audio: bool, duracao: float) -> bool:
+    """Põe o vídeo numa caixa MP4 sem recomprimir a imagem (o áudio vira AAC, que todo navegador toca)."""
+    tmp = saida.with_name(saida.stem + ".caixa.mp4")
+    cmd = ["ffmpeg", "-hide_banner", "-y", "-loglevel", "error", "-stats", "-i", str(entrada), "-map", "0:v:0"]
+    cmd += (["-map", "0:a:0?", "-c:a", "aac", "-b:a", "160k", "-ac", "2"] if com_audio else ["-an"])
+    cmd += ["-c:v", "copy", "-movflags", "+faststart", "-map_metadata", "-1", str(tmp)]
+    if not rodar(cmd, "codificar", duracao):
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(saida)
+    return True
 
 
 def selo_vmaf(v: float) -> str:
