@@ -78,23 +78,35 @@ jobs:
           if ($r.saved -ne $destino -or -not (Test-Path -LiteralPath $destino)) { throw 'nao salvou onde foi escolhido' }
           if ((Get-Item -LiteralPath $destino).Length -ne (Get-Item -LiteralPath $video).Length) { throw 'copia incompleta' }
 
-          # Mostrar na pasta
+          # Mostrar na pasta: a pasta certa, na frente, com o video selecionado
+          $nav2 = Start-Process notepad -WindowStyle Maximized -PassThru
+          Start-Sleep 3
+          "na frente antes: $([J]::Frente())"
           $corpo = @{ path = $video; reveal = $true } | ConvertTo-Json
           Invoke-RestMethod -Method Post -Headers @{ Origin = 'http://127.0.0.1:47821' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) http://127.0.0.1:47821/v1/open | Out-Null
-          $achou = $null
-          for ($i = 0; $i -lt 20 -and -not $achou; $i++) {
-            Start-Sleep 1
-            foreach ($w in (New-Object -ComObject Shell.Application).Windows()) {
-              try { $p = $w.Document.Folder.Self.Path } catch { continue }
-              "explorer aberto em: $p"
-              if ($p -eq $pasta) { $achou = $w }
-            }
-          }
+          $frente = ''
+          for ($i = 0; $i -lt 20; $i++) { Start-Sleep 1; $frente = [J]::Frente(); if ($frente -eq 'Comprimidos') { break } }
+          Start-Sleep 2
           Foto 'mostrar-na-pasta'
-          if (-not $achou) { throw 'Mostrar na pasta nao abriu a pasta Comprimidos' }
+          "na frente com o mostrar: $frente"
+          $achou = $null
+          foreach ($w in (New-Object -ComObject Shell.Application).Windows()) { try { if ($w.Document.Folder.Self.Path -eq $pasta) { $achou = $w } } catch {} }
           $sel = @($achou.Document.SelectedItems() | ForEach-Object { $_.Name })
           "selecionado: $($sel -join ', ')"
+          if ($frente -ne 'Comprimidos') { throw "o Explorer nao ficou na frente (na frente: $frente)" }
           if (-not ($sel | Where-Object { $_ -like 'Nevis Focus*' })) { throw 'o video nao ficou selecionado' }
+          $achou.Quit()
+
+          # Abrir pasta (a do compressor), tambem na frente
+          Start-Sleep 2
+          $raiz = Split-Path $pasta
+          $corpo = @{ path = ''; reveal = $false } | ConvertTo-Json
+          Invoke-RestMethod -Method Post -Headers @{ Origin = 'http://127.0.0.1:47821' } -ContentType 'application/json' -Body $corpo http://127.0.0.1:47821/v1/open | Out-Null
+          for ($i = 0; $i -lt 20; $i++) { Start-Sleep 1; $frente = [J]::Frente(); if ($frente -eq 'Compressor EBAC') { break } }
+          Foto 'abrir-pasta'
+          "na frente com o abrir pasta: $frente"
+          if ($frente -ne 'Compressor EBAC') { throw "Abrir pasta nao ficou na frente (na frente: $frente)" }
+          Stop-Process $nav2 -ErrorAction SilentlyContinue
           Stop-Process $nav -ErrorAction SilentlyContinue
 
       - name: Fotos da tela

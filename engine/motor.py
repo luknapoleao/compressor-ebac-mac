@@ -88,13 +88,33 @@ public static class CompressorFrente {
   }
 }
 '@
+"""
+# Dono invisível, já na frente, das janelas de escolher e de salvar.
+DONO_WINDOWS = FRENTE_WINDOWS + r"""
 $f = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; Opacity = 0; StartPosition = 'CenterScreen'; Width = 1; Height = 1}
 $f.Show(); [CompressorFrente]::Trazer($f.Handle); $f.Activate()
+"""
+# "Mostrar na pasta" e "Abrir pasta": abre o Explorer na pasta, seleciona o vídeo e traz a janela para a frente.
+MOSTRAR_WINDOWS = FRENTE_WINDOWS + r"""
+$alvo = $env:COMPRESSOR_ALVO
+if (Test-Path -LiteralPath $alvo -PathType Container) { $pasta = $alvo; $nome = '' } else { $pasta = Split-Path -LiteralPath $alvo; $nome = Split-Path -LiteralPath $alvo -Leaf }
+if ($nome) { Start-Process explorer.exe -ArgumentList ('/select,"' + $alvo + '"') } else { Start-Process explorer.exe -ArgumentList ('"' + $pasta + '"') }
+$sh = New-Object -ComObject Shell.Application
+for ($i = 0; $i -lt 40; $i++) {
+  Start-Sleep -Milliseconds 250
+  foreach ($w in $sh.Windows()) {
+    try { $p = $w.Document.Folder.Self.Path } catch { continue }
+    if ($p -ne $pasta) { continue }
+    if ($nome) { $item = $w.Document.Folder.ParseName($nome); if ($item) { $w.Document.SelectItem($item, 29) } }
+    [CompressorFrente]::Trazer([IntPtr]$w.HWND)
+    exit 0
+  }
+}
 """
 # Janela de escolher vídeos do Windows (PowerShell, sem instalar nada); devolve um caminho por linha.
 ESCOLHER_WINDOWS = r"""
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-""" + FRENTE_WINDOWS + r"""
+""" + DONO_WINDOWS + r"""
 $d = New-Object System.Windows.Forms.OpenFileDialog
 $d.Title = $env:COMPRESSOR_TITULO
 $d.Multiselect = $true
@@ -105,7 +125,7 @@ $f.Close()
 # Janela "Salvar como" do Windows; devolve o caminho escolhido (vazio se cancelou).
 SALVAR_WINDOWS = r"""
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-""" + FRENTE_WINDOWS + r"""
+""" + DONO_WINDOWS + r"""
 $d = New-Object System.Windows.Forms.SaveFileDialog
 $d.Title = $env:COMPRESSOR_TITULO
 $d.FileName = $env:COMPRESSOR_NOME
@@ -422,10 +442,11 @@ class Motor:
     def abrir(self, caminho: str, mostrar: bool):
         p = self._dentro(caminho)
         if WINDOWS:
-            if mostrar:
-                # A linha vai como texto: numa lista o Python põe aspas em "/select,C:\\...", e com espaço no
-                # caminho ("Compressor EBAC") o Explorer não entende e abre a pasta Documentos.
-                subprocess.run(f'explorer /select,"{p}"', **cv.SUBPROC)
+            if mostrar or p.is_dir():
+                # Em segundo plano, para o motor não ficar esperando. Sem trazer para a frente, o Windows abre o
+                # Explorer atrás do navegador (o motor roda em segundo plano) e parece que nada aconteceu.
+                subprocess.Popen(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", MOSTRAR_WINDOWS],
+                                 env={**os.environ, "COMPRESSOR_ALVO": str(p)}, **cv.SUBPROC)
             else:
                 os.startfile(str(p))  # noqa: abre com o programa padrão do Windows
             return
