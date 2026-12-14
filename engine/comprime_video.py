@@ -46,7 +46,7 @@ import threading
 import time
 from pathlib import Path
 
-VERSAO = "1.2.0"
+VERSAO = "1.2.1"
 MB = 1_000_000  # mesma conta do Finder e dos limites de upload
 
 EXTENSOES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mts", ".m2ts", ".3gp", ".mxf"}

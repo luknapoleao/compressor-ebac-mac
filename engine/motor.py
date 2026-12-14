@@ -474,6 +474,7 @@ class Motor:
             "folder": str(self.pasta),
             "busy": self.atual is not None,
             "os": "windows" if WINDOWS else "mac",
+            "file": True,  # entrega o vídeo pronto ao navegador (POST /v1/file), desde a 1.2.1
         }
 
 
